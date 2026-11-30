@@ -1,6 +1,7 @@
 # Water Cannon
 
-Soak the targets on the three rails before your tank runs dry.
+Soak the gingerbread men on the three rails before your tank runs dry. Each
+one you hit breaks into a shower of crumbs.
 
 ## How to play
 
@@ -10,7 +11,7 @@ Soak the targets on the three rails before your tank runs dry.
 
 ## Scoring
 
-Each target scores 10 points for every 60 px/s of speed, rounded up:
+Each gingerbread man scores 10 points for every 60 px/s of speed, rounded up:
 
 | Rail   | Speed    | Points |
 | ------ | -------- | ------ |
@@ -27,6 +28,6 @@ Add `?shots=25` to the page URL to change the size of the tank, for example
 
 ## Files
 
-- `game.ts`: the game logic (`createState`, `fire`, `step`, `scoreForHit`) and the
+- `game.ts`: the game logic (`createState`, `fire`, `step`, `scoreForHit`, `crumble`) and the
   `waterCannon` entry, the default export the midway finds.
 - `game.test.ts`: tests for the game logic.

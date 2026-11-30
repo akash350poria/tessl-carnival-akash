@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   CANNON,
+  CRUMB_LIFE,
+  CRUMBS,
   TANK_SIZE,
   createState,
   fire,
@@ -48,6 +50,20 @@ describe('water cannon', () => {
     expect(state.score).toBe(scoreForHit(target));
     expect(state.shots).toHaveLength(0);
     expect(state.targets[0].x).toBeLessThan(0);
+  });
+
+  it('breaks a soaked gingerbread man into crumbs that fly apart and are soon gone', () => {
+    const state = createState();
+    state.targets = [{ ...target }];
+    state.shots = [{ x: target.x, y: target.y, vx: 0, vy: 0 }];
+    step(state, 0);
+    expect(state.crumbs).toHaveLength(CRUMBS);
+    expect(state.crumbs.every((c) => c.x === target.x && c.y === target.y)).toBe(true);
+    step(state, 0.1);
+    const spread = state.crumbs.map((c) => Math.hypot(c.x - target.x, c.y - target.y));
+    expect(Math.min(...spread)).toBeGreaterThan(0);
+    step(state, CRUMB_LIFE);
+    expect(state.crumbs).toHaveLength(0);
   });
 
   it('ends the game when the tank is empty and the last shot has landed', () => {

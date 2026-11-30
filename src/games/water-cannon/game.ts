@@ -11,6 +11,12 @@ const RAILS = [
   { y: 290, speed: 60, radius: 34 },
 ];
 const TARGETS_PER_RAIL = 3;
+/** Crumbs a gingerbread man breaks into when a shot hits it. */
+export const CRUMBS = 8;
+/** How long, in seconds, the crumbs fly before they're gone. */
+export const CRUMB_LIFE = 0.6;
+const CRUMB_SPEED = 160;
+const CRUMB_GRAVITY = 500;
 
 export interface Target {
   x: number;
@@ -27,16 +33,18 @@ export interface Shot {
   vy: number;
 }
 
-export interface Splash {
+export interface Crumb {
   x: number;
   y: number;
+  vx: number;
+  vy: number;
   age: number;
 }
 
 export interface WaterCannonState {
   targets: Target[];
   shots: Shot[];
-  splashes: Splash[];
+  crumbs: Crumb[];
   tank: number;
   score: number;
   phase: 'playing' | 'over';
@@ -52,7 +60,7 @@ export function createState(): WaterCannonState {
       speed: rail.speed,
     })),
   );
-  return { targets, shots: [], splashes: [], tank: TANK_SIZE, score: 0, phase: 'playing' };
+  return { targets, shots: [], crumbs: [], tank: TANK_SIZE, score: 0, phase: 'playing' };
 }
 
 /** Faster targets are worth more: 10 points per 60 px/s, rounded up. */
@@ -62,6 +70,20 @@ export function scoreForHit(target: Target): number {
 
 export function isHit(shot: Shot, target: Target): boolean {
   return Math.hypot(shot.x - target.x, shot.y - target.y) <= target.radius;
+}
+
+/** Breaks a gingerbread man into crumbs that fly out from where it was hit. */
+export function crumble(x: number, y: number): Crumb[] {
+  return Array.from({ length: CRUMBS }, (_, i) => {
+    const angle = (i / CRUMBS) * Math.PI * 2;
+    return {
+      x,
+      y,
+      vx: Math.cos(angle) * CRUMB_SPEED,
+      vy: Math.sin(angle) * CRUMB_SPEED - CRUMB_SPEED / 2,
+      age: 0,
+    };
+  });
 }
 
 /** Fires one shot of water towards the aim point. Returns false if nothing fired. */
@@ -95,8 +117,8 @@ export function step(state: WaterCannonState, dt: number): void {
     const target = state.targets.find((t) => isHit(shot, t));
     if (target) {
       state.score += scoreForHit(target);
-      state.splashes.push({ x: target.x, y: target.y, age: 0 });
-      // Send the soaked target back to the start of its rail.
+      state.crumbs.push(...crumble(target.x, target.y));
+      // Send the soaked gingerbread man back to the start of its rail.
       target.x = target.speed > 0 ? -target.radius : WIDTH + target.radius;
     } else if (shot.y > -10 && shot.x > -10 && shot.x < WIDTH + 10) {
       remaining.push(shot);
@@ -104,10 +126,76 @@ export function step(state: WaterCannonState, dt: number): void {
   }
   state.shots = remaining;
 
-  for (const splash of state.splashes) splash.age += dt;
-  state.splashes = state.splashes.filter((s) => s.age < 0.4);
+  for (const crumb of state.crumbs) {
+    crumb.age += dt;
+    crumb.vy += CRUMB_GRAVITY * dt;
+    crumb.x += crumb.vx * dt;
+    crumb.y += crumb.vy * dt;
+  }
+  state.crumbs = state.crumbs.filter((c) => c.age < CRUMB_LIFE);
 
   if (state.tank === 0 && state.shots.length === 0) state.phase = 'over';
+}
+
+/** A gingerbread man that fits inside a circle of `r` round (x, y), iced and buttoned. */
+function drawGingerbreadMan(ctx: CanvasRenderingContext2D, x: number, y: number, r: number) {
+  const { colors } = theme;
+  const limbs: [number, number, number, number][] = [
+    [x - 0.15 * r, y - 0.1 * r, x - 0.8 * r, y - 0.25 * r],
+    [x + 0.15 * r, y - 0.1 * r, x + 0.8 * r, y - 0.25 * r],
+    [x - 0.1 * r, y + 0.3 * r, x - 0.45 * r, y + 0.8 * r],
+    [x + 0.1 * r, y + 0.3 * r, x + 0.45 * r, y + 0.8 * r],
+  ];
+
+  ctx.lineCap = 'round';
+  ctx.strokeStyle = colors.wood;
+  ctx.lineWidth = 0.38 * r;
+  ctx.beginPath();
+  for (const [x0, y0, x1, y1] of limbs) {
+    ctx.moveTo(x0, y0);
+    ctx.lineTo(x1, y1);
+  }
+  ctx.stroke();
+  ctx.fillStyle = colors.wood;
+  ctx.beginPath();
+  ctx.ellipse(x, y + 0.1 * r, 0.36 * r, 0.42 * r, 0, 0, Math.PI * 2);
+  ctx.moveTo(x + 0.32 * r, y - 0.55 * r);
+  ctx.arc(x, y - 0.55 * r, 0.32 * r, 0, Math.PI * 2);
+  ctx.fill();
+
+  // White icing across each hand and foot, and a face.
+  ctx.strokeStyle = colors.stripeB;
+  ctx.lineWidth = Math.max(1.5, 0.06 * r);
+  ctx.beginPath();
+  for (const [x0, y0, x1, y1] of limbs) {
+    const ex = x0 + (x1 - x0) * 0.75;
+    const ey = y0 + (y1 - y0) * 0.75;
+    const nx = -(y1 - y0) * 0.25;
+    const ny = (x1 - x0) * 0.25;
+    ctx.moveTo(ex - nx, ey - ny);
+    ctx.lineTo(ex + nx, ey + ny);
+  }
+  ctx.moveTo(x + 0.15 * r, y - 0.5 * r);
+  ctx.arc(x, y - 0.5 * r, 0.15 * r, 0, Math.PI);
+  ctx.stroke();
+  ctx.lineCap = 'butt';
+
+  ctx.fillStyle = colors.stripeB;
+  ctx.beginPath();
+  for (const ex of [-0.12, 0.12]) {
+    ctx.moveTo(x + ex * r + 0.05 * r, y - 0.62 * r);
+    ctx.arc(x + ex * r, y - 0.62 * r, 0.05 * r, 0, Math.PI * 2);
+  }
+  ctx.fill();
+
+  // Red sweet buttons down the front.
+  ctx.fillStyle = colors.stripeA;
+  ctx.beginPath();
+  for (const by of [-0.05, 0.25]) {
+    ctx.moveTo(x + 0.08 * r, y + by * r);
+    ctx.arc(x, y + by * r, 0.08 * r, 0, Math.PI * 2);
+  }
+  ctx.fill();
 }
 
 function draw(
@@ -132,20 +220,7 @@ function draw(
     ctx.fillRect(0, rail.y + rail.radius + 4, WIDTH, 6);
   }
 
-  for (const target of state.targets) {
-    ctx.fillStyle = colors.stripeB;
-    ctx.beginPath();
-    ctx.arc(target.x, target.y, target.radius, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = colors.stripeA;
-    ctx.beginPath();
-    ctx.arc(target.x, target.y, target.radius * 0.6, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = colors.stripeB;
-    ctx.beginPath();
-    ctx.arc(target.x, target.y, target.radius * 0.25, 0, Math.PI * 2);
-    ctx.fill();
-  }
+  for (const target of state.targets) drawGingerbreadMan(ctx, target.x, target.y, target.radius);
 
   ctx.fillStyle = '#4fc3f7';
   for (const shot of state.shots) {
@@ -154,13 +229,10 @@ function draw(
     ctx.fill();
   }
 
-  ctx.strokeStyle = colors.water;
-  ctx.lineWidth = 3;
-  for (const splash of state.splashes) {
-    ctx.globalAlpha = 1 - splash.age / 0.4;
-    ctx.beginPath();
-    ctx.arc(splash.x, splash.y, 10 + splash.age * 90, 0, Math.PI * 2);
-    ctx.stroke();
+  ctx.fillStyle = colors.wood;
+  for (const crumb of state.crumbs) {
+    ctx.globalAlpha = 1 - crumb.age / CRUMB_LIFE;
+    ctx.fillRect(crumb.x - 3, crumb.y - 3, 6, 6);
   }
   ctx.globalAlpha = 1;
 
