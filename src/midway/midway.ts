@@ -22,6 +22,7 @@ import {
   groundBounds,
   HORIZON,
   label,
+  setCalmLanterns,
   PLAYER_LOOK,
   propBounds,
   visitorLook,
@@ -123,6 +124,8 @@ export function startMidway(canvas: HTMLCanvasElement, options: MidwayOptions): 
   }));
   const floaters: Floater[] = [];
   const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  // With reduced motion, lanterns glow steadily and hang still.
+  setCalmLanterns(calm);
   // With reduced motion, no snow falls, and the midway opens already snowed in.
   const snow = createSnowfield(map, calm ? 1 : undefined);
   const flakes = calm ? [] : createFlakes(FLAKES, Math.random);

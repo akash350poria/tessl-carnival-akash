@@ -48,6 +48,43 @@ describe('layoutMidway', () => {
     expect(isBlocked(map, -1, 0)).toBe(true);
   });
 
+  it('never stands two things on the same tile', () => {
+    for (const games of [1, 4, 7, 9]) {
+      const map = layoutMidway(Array.from({ length: games }, (_, i) => `game-${i}`));
+      const taken = new Set<string>();
+      for (const thing of [...map.props, ...map.booths]) {
+        for (let y = thing.y; y < thing.y + thing.h; y++) {
+          for (let x = thing.x; x < thing.x + thing.w; x++) {
+            expect(taken.has(`${x},${y}`), `${games} games, tile ${x},${y}`).toBe(false);
+            taken.add(`${x},${y}`);
+          }
+        }
+      }
+    }
+  });
+
+  it('strings lanterns along both cross paths as well as the avenue', () => {
+    const map = layoutMidway(['water-cannon']);
+    const along = map.bunting.filter(([a, b]) => a.y === b.y && Math.abs(a.x - b.x) > 0);
+    const rows = new Set(along.map(([a]) => a.y));
+    // Across the avenue at every row, and out along the two cross paths.
+    expect(along.some(([a, b]) => Math.max(a.x, b.x) <= map.avenueX - 1)).toBe(true);
+    expect(along.some(([a, b]) => Math.min(a.x, b.x) >= map.avenueX + 2)).toBe(true);
+    expect(rows.size).toBeGreaterThanOrEqual(2);
+  });
+
+  it('stands a tōrō either side of the avenue by the gate, and a Christmas tree by the big top', () => {
+    const map = layoutMidway(['water-cannon']);
+    const toro = map.props.filter((p) => p.kind === 'toro');
+    expect(toro.map((p) => p.x).sort((a, b) => a - b)).toEqual([map.avenueX - 1, map.avenueX + 2]);
+    for (const lantern of toro) expect(lantern.y).toBe(map.height - 2);
+    const bigTop = map.props.find((p) => p.kind === 'big-top')!;
+    const tree = map.props.find((p) => p.kind === 'christmas-tree')!;
+    expect(tree.x).toBe(bigTop.x + bigTop.w);
+    expect(tree.y).toBeGreaterThanOrEqual(bigTop.y);
+    expect(tree.y).toBeLessThan(bigTop.y + bigTop.h);
+  });
+
   it('lets the player reach every booth from the gate', () => {
     const ids = Array.from({ length: 7 }, (_, i) => `game-${i}`);
     const map = layoutMidway(ids);

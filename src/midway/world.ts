@@ -49,7 +49,9 @@ export type PropKind =
   | 'balloons'
   | 'bunting-pole'
   | 'billboard'
-  | 'brazier';
+  | 'brazier'
+  | 'toro'
+  | 'christmas-tree';
 
 export interface Prop extends Rect {
   kind: PropKind;
@@ -151,6 +153,8 @@ export function layoutMidway(gameIds: readonly string[]): MidwayMap {
   // Braziers keep the crowd warm, and melt the snow round them.
   add('brazier', 7, 5);
   add('brazier', 16, 5);
+  // A lantern-lit Christmas tree beside the big top.
+  add('christmas-tree', AVENUE_X + 3, 3);
 
   const booths: BoothSlot[] = [];
   for (let index = 0; index < rows * 2; index++) {
@@ -182,6 +186,23 @@ export function layoutMidway(gameIds: readonly string[]): MidwayMap {
       bunting.push([{ x: right.x, y: y - ROW_SPACING }, right]);
     }
   }
+  // More strings of lanterns along both cross paths, from poles on their
+  // avenue side out to either side of the avenue.
+  const strings = (y: number, xs: readonly number[]) => {
+    for (const x of xs) {
+      const standing = props.some((p) => p.kind === 'bunting-pole' && p.x === x && p.y === y);
+      if (!standing) add('bunting-pole', x, y);
+    }
+    for (let i = 1; i < xs.length; i++)
+      bunting.push([
+        { x: xs[i - 1], y },
+        { x: xs[i], y },
+      ]);
+  };
+  strings(FIRST_ROW_Y - 1, [3, 7, AVENUE_X - 1]);
+  strings(FIRST_ROW_Y - 1, [AVENUE_X + 2, 16]);
+  strings(avenueEnd - 1, [3, 7, AVENUE_X - 1]);
+  strings(avenueEnd - 1, [AVENUE_X + 2, 16, 21]);
 
   // Beside the booths: wagons and carts on the left, a tent and carts on the right.
   const side = FIRST_ROW_Y;
@@ -214,6 +235,9 @@ export function layoutMidway(gameIds: readonly string[]): MidwayMap {
   add('round-tent', 2, entrance, 4, 4, 2);
   add('cart', 7, entrance + 1, 1, 1, 3);
   add('ticket-booth', AVENUE_X - 2, height - 2);
+  // Tall stone tōrō lanterns either side of the avenue, just inside the gate.
+  add('toro', AVENUE_X - 1, height - 2);
+  add('toro', AVENUE_X + 2, height - 2);
   add('carousel', 17, entrance, 4, 4);
   add('balloons', 22, entrance + 4);
   add('planter', 15, entrance);

@@ -4,16 +4,21 @@
  */
 export const theme = {
   colors: {
-    background: '#1b1035',
-    surface: '#2a1a52',
-    text: '#fff8e7',
-    muted: '#b9a9d9',
-    accent: '#ffcc33',
-    danger: '#ff5a5f',
-    stripeA: '#e63946',
-    stripeB: '#fff8e7',
-    water: '#5ec8f2',
-    wood: '#8a5a3b',
+    // A Christmas night market in Taishō style: deep indigo night, vermilion,
+    // warm gold, sakura pink, jade green and lantern orange, with crisp white text.
+    background: '#141238',
+    surface: '#26206a',
+    text: '#ffffff',
+    muted: '#d4cdf5',
+    accent: '#ffc83d',
+    danger: '#ff5a47',
+    stripeA: '#e8381e',
+    stripeB: '#fff7ea',
+    water: '#4fd1e8',
+    wood: '#8a4a2b',
+    sakura: '#ff8fc4',
+    jade: '#1fb586',
+    lantern: '#ff8a1f',
   },
   font: {
     family: '"Trebuchet MS", "Segoe UI", system-ui, sans-serif',

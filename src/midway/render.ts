@@ -2,6 +2,7 @@ import { canvasFont, theme } from '../carnival';
 import bannerUrl from './aidevcon-banner.png';
 import { palette } from './palette';
 import { sparkGlow, type Spark } from './fireworks';
+import { isChristmasString, lanternFlicker } from './lanterns';
 import type { Flake, Snowfield } from './snow';
 import {
   CART_KINDS,
@@ -224,6 +225,168 @@ function signBoard(
   ctx.textBaseline = 'middle';
   ctx.fillText(text, 0, 1);
   ctx.restore();
+}
+
+// ── Patterns ──────────────────────────────────────────────────────────────
+
+/** The classic Japanese geometric patterns the midway's awnings and banners wear. */
+type PatternKind = 'asanoha' | 'ichimatsu' | 'seigaiha' | 'kikko';
+
+/**
+ * Maps a `w` by `h` patch of local pixels onto the parallelogram running from
+ * `origin` to `uEnd` and from `origin` to `vEnd`, clips to it, and paints it.
+ * Patterns drawn flat this way follow an awning's slope or a wall's face.
+ */
+function onPatch(
+  ctx: Ctx,
+  origin: Pt,
+  uEnd: Pt,
+  vEnd: Pt,
+  w: number,
+  h: number,
+  paint: () => void,
+) {
+  ctx.save();
+  ctx.transform(
+    (uEnd[0] - origin[0]) / w,
+    (uEnd[1] - origin[1]) / w,
+    (vEnd[0] - origin[0]) / h,
+    (vEnd[1] - origin[1]) / h,
+    origin[0],
+    origin[1],
+  );
+  ctx.beginPath();
+  ctx.rect(0, 0, w, h);
+  ctx.clip();
+  paint();
+  ctx.restore();
+}
+
+/**
+ * Fills a `w` by `h` area with `ground`, then draws a pattern over it in
+ * `ink`, one repeat every `cell` pixels:
+ * - asanoha, the hemp leaf: a grid of triangles, each split from its centre;
+ * - ichimatsu, checks;
+ * - seigaiha, rows of overlapping waves;
+ * - kikkō, the tortoiseshell hexagons.
+ */
+function pattern(
+  ctx: Ctx,
+  kind: PatternKind,
+  w: number,
+  h: number,
+  cell: number,
+  ground: string,
+  ink: string,
+) {
+  ctx.fillStyle = ground;
+  ctx.fillRect(0, 0, w, h);
+  ctx.strokeStyle = ink;
+  ctx.fillStyle = ink;
+  ctx.lineWidth = 0.6;
+  ctx.lineJoin = 'round';
+  ctx.beginPath();
+  if (kind === 'ichimatsu') {
+    for (let j = 0; j * cell < h; j++) {
+      for (let i = j % 2; i * cell < w; i += 2) ctx.rect(i * cell, j * cell, cell, cell);
+    }
+    ctx.fill();
+  } else if (kind === 'asanoha') {
+    const rise = (cell * Math.sqrt(3)) / 2;
+    const leaf = (a: Pt, b: Pt, c: Pt) => {
+      const m: Pt = [(a[0] + b[0] + c[0]) / 3, (a[1] + b[1] + c[1]) / 3];
+      ctx.moveTo(a[0], a[1]);
+      ctx.lineTo(b[0], b[1]);
+      ctx.lineTo(c[0], c[1]);
+      ctx.closePath();
+      for (const p of [a, b, c]) {
+        ctx.moveTo(m[0], m[1]);
+        ctx.lineTo(p[0], p[1]);
+      }
+    };
+    for (let r = 0; r * rise < h; r++) {
+      const y0 = r * rise;
+      const y1 = y0 + rise;
+      const shift = (r % 2) * (cell / 2);
+      for (let i = -1; i * cell < w + cell; i++) {
+        const x = i * cell + shift;
+        leaf([x, y0], [x - cell / 2, y1], [x + cell / 2, y1]);
+        leaf([x, y0], [x + cell, y0], [x + cell / 2, y1]);
+      }
+    }
+    ctx.stroke();
+  } else if (kind === 'kikko') {
+    const r = cell / 2;
+    const tall = Math.sqrt(3) * r;
+    for (let i = 0; i * 1.5 * r < w + r; i++) {
+      for (let j = -1; j * tall < h + tall; j++) {
+        const cx = i * 1.5 * r;
+        const cy = j * tall + (i % 2) * (tall / 2);
+        for (const size of [r, r * 0.55]) {
+          for (let k = 0; k <= 6; k++) {
+            const a = (k / 6) * Math.PI * 2;
+            const px = cx + Math.cos(a) * size;
+            const py = cy + Math.sin(a) * size;
+            if (k === 0) ctx.moveTo(px, py);
+            else ctx.lineTo(px, py);
+          }
+        }
+      }
+    }
+    ctx.stroke();
+  } else {
+    // Seigaiha: each row of waves overlaps the one above it.
+    const r = cell / 2;
+    for (let j = 0; j * (r / 2) < h + r; j++) {
+      const cy = j * (r / 2);
+      for (let i = -1; i * 2 * r < w + r * 2; i++) {
+        const cx = i * 2 * r + (j % 2) * r;
+        ctx.beginPath();
+        ctx.arc(cx, cy, r, Math.PI, 0);
+        ctx.closePath();
+        ctx.fillStyle = ground;
+        ctx.fill();
+        ctx.beginPath();
+        for (const k of [1, 0.66, 0.33]) {
+          ctx.moveTo(cx + r * k, cy);
+          ctx.arc(cx, cy, r * k, 0, Math.PI, true);
+        }
+        ctx.stroke();
+      }
+    }
+  }
+}
+
+/** Device pixels per local pixel a pattern is drawn at: sharp at the closest zoom. */
+const PATTERN_SCALE = 5;
+const patterns = new Map<string, HTMLCanvasElement>();
+
+/**
+ * Draws a pattern (see `pattern`) over a `w` by `h` area at (0, 0). Each one
+ * is drawn once onto a small canvas and reused, so a frame costs one image
+ * per awning or banner, however busy its pattern.
+ */
+function drawPattern(
+  ctx: Ctx,
+  kind: PatternKind,
+  w: number,
+  h: number,
+  cell: number,
+  ground: string,
+  ink: string,
+) {
+  const key = [kind, w, h, cell, ground, ink].join();
+  let image = patterns.get(key);
+  if (!image) {
+    image = document.createElement('canvas');
+    image.width = Math.ceil(w * PATTERN_SCALE);
+    image.height = Math.ceil(h * PATTERN_SCALE);
+    const paint = image.getContext('2d')!;
+    paint.scale(PATTERN_SCALE, PATTERN_SCALE);
+    pattern(paint, kind, w, h, cell, ground, ink);
+    patterns.set(key, image);
+  }
+  ctx.drawImage(image, 0, 0, w, h);
 }
 
 // ── Ground ────────────────────────────────────────────────────────────────
@@ -462,7 +625,13 @@ const BLUE: Stripes = {
   b: palette.cream,
   bShade: palette.creamShade,
 };
-const TENT_COLORS = [GOLD, BLUE, BLUE, RED] as const;
+const JADE: Stripes = {
+  a: palette.jade,
+  aShade: palette.jadeShade,
+  b: palette.cream,
+  bShade: palette.creamShade,
+};
+const TENT_COLORS = [GOLD, JADE, BLUE, RED] as const;
 const SNOW: Stripes = {
   a: palette.snow,
   aShade: palette.snowShade,
@@ -1109,9 +1278,9 @@ function cart(ctx: Ctx, prop: Prop, t: number) {
       d - 0.12,
       19,
       10,
-      'rgba(255,255,255,0.35)',
-      'rgba(255,255,255,0.45)',
-      'rgba(255,255,255,0.3)',
+      palette.glassTop,
+      palette.glass,
+      palette.glassShade,
     );
     for (let i = 0; i < 9; i++)
       oval(
@@ -1202,6 +1371,13 @@ function ticketBooth(ctx: Ctx, prop: Prop, snow: number) {
   const y = prop.y + 0.15;
   poly(ctx, rectPoints({ x: x + 0.2, y: y + 0.2, w: 0.7, h: 0.7 }), palette.shadow);
   box(ctx, x, y, 0.7, 0.7, 0, 26, palette.cream, palette.red, palette.redShade);
+  // Ichimatsu checks on both walls we can see.
+  onPatch(ctx, at(x, y + 0.7, 26), at(x + 0.7, y + 0.7, 26), at(x, y + 0.7, 0), 12, 26, () =>
+    drawPattern(ctx, 'ichimatsu', 12, 26, 4, palette.red, palette.cream),
+  );
+  onPatch(ctx, at(x + 0.7, y + 0.7, 26), at(x + 0.7, y, 26), at(x + 0.7, y + 0.7, 0), 12, 26, () =>
+    drawPattern(ctx, 'ichimatsu', 12, 26, 4, palette.redShade, palette.creamShade),
+  );
   poly(
     ctx,
     [
@@ -1212,20 +1388,191 @@ function ticketBooth(ctx: Ctx, prop: Prop, snow: number) {
     ],
     palette.opening,
   );
-  for (let i = 0; i < 6; i++) {
-    const xa = lerp(x - 0.05, x + 0.75, i / 6);
-    const xb = lerp(x - 0.05, x + 0.75, (i + 1) / 6);
-    poly(
-      ctx,
-      [at(xa, y + 0.7, 23), at(xb, y + 0.7, 23), at(xb, y + 0.95, 17), at(xa, y + 0.95, 17)],
-      i % 2 ? palette.cream : palette.blue,
-    );
-  }
+  // A seigaiha awning over the window.
+  onPatch(
+    ctx,
+    at(x - 0.05, y + 0.7, 23),
+    at(x + 0.75, y + 0.7, 23),
+    at(x - 0.05, y + 0.95, 17),
+    14,
+    8,
+    () => drawPattern(ctx, 'seigaiha', 14, 8, 4, palette.blue, palette.cream),
+  );
   box(ctx, x - 0.05, y - 0.05, 0.8, 0.8, 26, 3, palette.blue, palette.blueShade, palette.blueShade);
   snowLid(ctx, x - 0.05, y - 0.05, 0.8, 0.8, 29, snow);
   onPlane(ctx, at(x + 0.35, y + 0.35, 38), () =>
     signBoard(ctx, 'TICKETS', 28, 9, { board: palette.gold, edge: palette.red, text: palette.red }),
   );
+}
+
+/**
+ * A tall stone tōrō lantern: a base, a post, the fire box with its light
+ * glowing through the windows, a wide roof and a jewel on top.
+ */
+function toro(ctx: Ctx, prop: Prop, t: number, snow: number) {
+  const cx = prop.x + 0.5;
+  const cy = prop.y + 0.5;
+  const light = lanternFlicker(t, prop.x * 1.7, calm);
+  const [gx, gy] = at(cx, cy);
+  const alpha = ctx.globalAlpha;
+  ctx.globalAlpha = alpha * Math.min(1, 0.8 + (light - 1) * 2);
+  oval(ctx, gx, gy, ISO_RX * 1.2 * light, ISO_RY * 1.2 * light, palette.lanternGlow);
+  ctx.globalAlpha = alpha;
+  oval(ctx, gx + 3, gy + 1, 9, 3, palette.shadow);
+  const block = (r: number, z: number, h: number) =>
+    box(
+      ctx,
+      cx - r,
+      cy - r,
+      r * 2,
+      r * 2,
+      z,
+      h,
+      palette.stone,
+      palette.stoneShade,
+      palette.stoneDark,
+    );
+  block(0.34, 0, 5);
+  block(0.24, 5, 4);
+  block(0.11, 9, 16);
+  block(0.3, 25, 4);
+  // The fire box, lit from inside.
+  block(0.22, 29, 11);
+  const glowAt = at(cx, cy + 0.22, 34.5);
+  lanternHalo(ctx, glowAt[0], glowAt[1], 1, light);
+  poly(
+    ctx,
+    [
+      at(cx - 0.12, cy + 0.22, 31),
+      at(cx + 0.12, cy + 0.22, 31),
+      at(cx + 0.12, cy + 0.22, 38),
+      at(cx - 0.12, cy + 0.22, 38),
+    ],
+    palette.lanternLit,
+  );
+  poly(
+    ctx,
+    [
+      at(cx + 0.22, cy + 0.12, 31),
+      at(cx + 0.22, cy - 0.12, 31),
+      at(cx + 0.22, cy - 0.12, 38),
+      at(cx + 0.22, cy + 0.12, 38),
+    ],
+    palette.orange,
+  );
+  // The roof, wide and low, rising to a point.
+  box(
+    ctx,
+    cx - 0.42,
+    cy - 0.42,
+    0.84,
+    0.84,
+    40,
+    2,
+    palette.stoneShade,
+    palette.stoneShade,
+    palette.stoneDark,
+  );
+  poly(
+    ctx,
+    [at(cx - 0.42, cy + 0.42, 42), at(cx + 0.42, cy + 0.42, 42), at(cx, cy, 50)],
+    palette.stone,
+  );
+  poly(
+    ctx,
+    [at(cx + 0.42, cy + 0.42, 42), at(cx + 0.42, cy - 0.42, 42), at(cx, cy, 50)],
+    palette.stoneShade,
+  );
+  if (snow > 0.02) {
+    ctx.globalAlpha = alpha * Math.min(1, snow * 1.5);
+    poly(
+      ctx,
+      [
+        at(cx - 0.2, cy + 0.2, 46),
+        at(cx + 0.2, cy + 0.2, 46),
+        at(cx + 0.2, cy - 0.2, 46),
+        at(cx, cy, 50),
+      ],
+      palette.snow,
+    );
+    ctx.globalAlpha = alpha;
+  }
+  const top = at(cx, cy, 50);
+  oval(ctx, top[0], top[1] - 2.5, 2.4, 2.8, palette.stone);
+  oval(ctx, top[0] - 0.6, top[1] - 3.2, 0.9, 1, palette.metal);
+}
+
+/** A lantern-lit Christmas tree: three tiers of pine, strung with little lanterns, a gold star on top. */
+function christmasTree(ctx: Ctx, prop: Prop, t: number, snow: number) {
+  const [x, y] = at(prop.x + 0.5, prop.y + 0.5);
+  oval(ctx, x + 5, y + 2, 16, 6, palette.shadow);
+  ctx.fillStyle = palette.woodDark;
+  ctx.fillRect(x - 2.5, y - 10, 5, 10);
+  const tiers = [
+    { base: -8, top: -36, half: 17 },
+    { base: -26, top: -52, half: 13 },
+    { base: -42, top: -68, half: 9 },
+  ];
+  tiers.forEach(({ base, top, half }, n) => {
+    poly(
+      ctx,
+      [
+        [x, y + top],
+        [x + half, y + base],
+        [x - half, y + base],
+      ],
+      palette.pineDark,
+    );
+    poly(
+      ctx,
+      [
+        [x, y + top],
+        [x + half * 0.15, y + base],
+        [x - half, y + base],
+      ],
+      palette.pine,
+    );
+    if (snow > 0.02) {
+      const alpha = ctx.globalAlpha;
+      ctx.globalAlpha = alpha * Math.min(1, snow * 1.5);
+      poly(
+        ctx,
+        [
+          [x, y + top],
+          [x + half * 0.35, y + top + (base - top) * 0.35],
+          [x - half * 0.35, y + top + (base - top) * 0.35],
+        ],
+        palette.snow,
+      );
+      ctx.globalAlpha = alpha;
+    }
+    // A string of little lanterns looping round each tier.
+    const lights = [palette.lantern, palette.gold, palette.jade, palette.orange];
+    for (let i = 0; i < 5; i++) {
+      const s = (i + 0.5) / 5;
+      const lx = x - half * 0.9 + s * half * 1.8;
+      const ly = y + base - 3 - Math.sin(s * Math.PI) * 4;
+      const light = lanternFlicker(t, n * 5 + i, calm);
+      const alpha = ctx.globalAlpha;
+      ctx.globalAlpha = alpha * Math.min(1, 0.7 + (light - 1) * 3);
+      oval(ctx, lx, ly, 3.2 * light, 3.2 * light, palette.lanternGlow);
+      ctx.globalAlpha = alpha;
+      oval(ctx, lx, ly, 1.3, 1.6, lights[(i + n) % lights.length]);
+    }
+  });
+  // The star.
+  const sy = y - 72;
+  ctx.fillStyle = palette.gold;
+  ctx.beginPath();
+  for (let k = 0; k < 10; k++) {
+    const a = -Math.PI / 2 + (k / 10) * Math.PI * 2;
+    const r = k % 2 === 0 ? 5 : 2.2;
+    if (k === 0) ctx.moveTo(x + Math.cos(a) * r, sy + Math.sin(a) * r);
+    else ctx.lineTo(x + Math.cos(a) * r, sy + Math.sin(a) * r);
+  }
+  ctx.closePath();
+  ctx.fill();
+  lanternHalo(ctx, x, sy, 0.8, lanternFlicker(t, 9, calm));
 }
 
 function bench(ctx: Ctx, prop: Prop, snow: number) {
@@ -1291,7 +1638,7 @@ function balloons(ctx: Ctx, prop: Prop, t: number) {
     ctx.quadraticCurveTo(bx, by + 18, bx, by + 7);
     ctx.stroke();
     oval(ctx, bx, by, 5, 6.5, color);
-    oval(ctx, bx - 1.8, by - 2.5, 1.4, 2, 'rgba(255,255,255,0.6)');
+    oval(ctx, bx - 1.8, by - 2.5, 1.4, 2, palette.shine);
     poly(
       ctx,
       [
@@ -1361,9 +1708,30 @@ function brazier(ctx: Ctx, prop: Prop, t: number) {
   ctx.globalAlpha = 1;
 }
 
+/** Whether people asked for reduced motion; then lanterns hold still and glow steadily. */
+let calm = false;
+
+/** Sets whether lanterns flicker and sway, or hold still for reduced motion. */
+export function setCalmLanterns(value: boolean) {
+  calm = value;
+}
+
+/**
+ * A soft glow round a lantern's light, flickering gently with `light` (round
+ * 1, from lanternFlicker).
+ */
+function lanternHalo(ctx: Ctx, x: number, y: number, size: number, light: number) {
+  const alpha = ctx.globalAlpha;
+  ctx.globalAlpha = alpha * Math.max(0, Math.min(1, 0.75 + (light - 1) * 2.5));
+  oval(ctx, x, y, 10 * size * light, 10 * size * light, palette.lanternGlow);
+  oval(ctx, x, y, 5.5 * size * light, 5.5 * size * light, palette.lanternGlowCore);
+  ctx.globalAlpha = alpha;
+}
+
 /**
  * A chōchin, the round paper lantern, hanging from a point and glowing
- * softly. `phase` sets it swaying out of step with its neighbours.
+ * softly. `phase` sets it swaying and flickering out of step with its
+ * neighbours.
  */
 function chochin(
   ctx: Ctx,
@@ -1374,7 +1742,8 @@ function chochin(
   phase: number,
   color: string,
 ) {
-  const sway = Math.sin(t * 1.5 + phase) * 0.8 * size;
+  const sway = calm ? 0 : Math.sin(t * 1.5 + phase) * 0.8 * size;
+  const light = lanternFlicker(t, phase, calm);
   const cx = x + sway;
   const cy = y + 6 * size;
   stroke(
@@ -1386,12 +1755,13 @@ function chochin(
     palette.lanternCap,
     0.6,
   );
-  oval(ctx, cx, cy, 8 * size, 8 * size, palette.lanternGlow);
+  lanternHalo(ctx, cx, cy, size, light);
   oval(ctx, cx, cy, 3.2 * size, 4 * size, color);
   oval(ctx, cx - 0.6 * size, cy, 1.6 * size, 2.8 * size, palette.lanternLit);
   // Ribs of the paper.
+  const alpha = ctx.globalAlpha;
   ctx.strokeStyle = palette.lanternCap;
-  ctx.globalAlpha = 0.35;
+  ctx.globalAlpha = alpha * 0.35;
   ctx.lineWidth = 0.4;
   ctx.beginPath();
   for (const k of [-0.5, 0, 0.5]) {
@@ -1399,13 +1769,15 @@ function chochin(
     ctx.lineTo(cx + 3.2 * size * Math.cos(k), cy + k * 4 * size);
   }
   ctx.stroke();
-  ctx.globalAlpha = 1;
+  ctx.globalAlpha = alpha;
   ctx.fillStyle = palette.lanternCap;
   ctx.fillRect(cx - 1.8 * size, cy - 4.6 * size, 3.6 * size, 1.4 * size);
   ctx.fillRect(cx - 1.8 * size, cy + 3.4 * size, 3.6 * size, 1.4 * size);
 }
 
-const LANTERN_COLORS = [palette.lantern, palette.cream] as const;
+const LANTERN_COLORS = [palette.lantern, palette.orange, palette.cream] as const;
+/** A few strings swap in Christmas red and green. */
+const CHRISTMAS_COLORS = [palette.lantern, palette.jade] as const;
 
 /** How high a billboard's sign stands, to the bottom of its board. */
 const BILLBOARD_HEIGHT = 40;
@@ -1512,6 +1884,14 @@ function billboard(ctx: Ctx, prop: Prop, t: number) {
 /** How high the top of a bunting pole is. */
 const POLE_HEIGHT = 44;
 
+/** The colours and pattern each festival banner on a pole can wear. */
+const BANNERS = [
+  { ground: palette.red, ink: palette.cream, kind: 'asanoha' },
+  { ground: palette.blue, ink: palette.gold, kind: 'seigaiha' },
+  { ground: palette.jade, ink: palette.cream, kind: 'kikko' },
+  { ground: palette.pink, ink: palette.red, kind: 'ichimatsu' },
+] as const;
+
 function buntingPole(ctx: Ctx, prop: Prop) {
   const [x, y] = at(prop.x + 0.5, prop.y + 0.5);
   oval(ctx, x + 2, y + 1, 4, 1.6, palette.shadow);
@@ -1536,10 +1916,28 @@ function buntingPole(ctx: Ctx, prop: Prop) {
       ],
       palette.red,
     );
+  // A tall nobori banner down the pole, in a traditional pattern.
+  const banner = BANNERS[(prop.x + prop.y) % BANNERS.length];
+  onPlane(ctx, [x + 1.3, y - POLE_HEIGHT + 6], () => {
+    ctx.fillStyle = palette.lanternCap;
+    ctx.fillRect(0, -1, 10, 1.2);
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(0.5, 0, 8, 24);
+    ctx.clip();
+    ctx.translate(0.5, 0);
+    drawPattern(ctx, banner.kind, 8, 24, 4, banner.ground, banner.ink);
+    ctx.restore();
+    ctx.fillStyle = palette.gold;
+    ctx.fillRect(0.5, 24, 8, 1.4);
+  });
   knob(ctx, x, y - POLE_HEIGHT - 1);
 }
 
-/** Strings of chōchin lanterns between the poles, skipping any strung outside the view. */
+/**
+ * Strings of chōchin lanterns between the poles, skipping any strung outside
+ * the view. A few strings are Christmas red and green.
+ */
 export function drawBunting(ctx: Ctx, map: MidwayMap, t: number, view: Box) {
   map.bunting.forEach(([a, b], n) => {
     const p = at(a.x + 0.5, a.y + 0.5, POLE_HEIGHT - 2);
@@ -1548,15 +1946,16 @@ export function drawBunting(ctx: Ctx, map: MidwayMap, t: number, view: Box) {
     if (Math.max(p[1], q[1]) + 20 < view.top || Math.min(p[1], q[1]) > view.bottom) return;
     const sag = Math.hypot(q[0] - p[0], q[1] - p[1]) * 0.12;
     const points: Pt[] = [];
-    const count = 12;
+    const count = 10;
     for (let i = 0; i <= count; i++) {
       const s = i / count;
       points.push([lerp(p[0], q[0], s), lerp(p[1], q[1], s) + 4 * sag * s * (1 - s)]);
     }
     stroke(ctx, points, palette.woodDark, 0.6);
-    for (let i = 2; i < count - 1; i += 2) {
+    const colors = isChristmasString(n) ? CHRISTMAS_COLORS : LANTERN_COLORS;
+    for (let i = 1; i < count; i++) {
       const [x, y] = points[i];
-      chochin(ctx, x, y, 1, t, n + i, LANTERN_COLORS[(i / 2 + n) % LANTERN_COLORS.length]);
+      chochin(ctx, x, y, 1, t, n + i, colors[(i + n) % colors.length]);
     }
   });
 }
@@ -1651,26 +2050,30 @@ const BOOTH_SCHEMES = [
   {
     wall: palette.gold,
     wallShade: palette.goldShade,
-    awning: [palette.blue, palette.cream],
-    awningShade: [palette.blueShade, palette.creamShade],
+    awning: [palette.blue, palette.gold],
+    awningShade: [palette.blueShade, palette.goldShade],
+    pattern: 'asanoha',
   },
   {
     wall: palette.cream,
     wallShade: palette.creamShade,
     awning: [palette.red, palette.cream],
     awningShade: [palette.redShade, palette.creamShade],
+    pattern: 'seigaiha',
   },
   {
-    wall: palette.sky2,
-    wallShade: palette.blue,
-    awning: [palette.gold, palette.cream],
-    awningShade: [palette.goldShade, palette.creamShade],
+    wall: palette.jade,
+    wallShade: palette.jadeShade,
+    awning: [palette.pink, palette.cream],
+    awningShade: [palette.pinkShade, palette.creamShade],
+    pattern: 'ichimatsu',
   },
   {
     wall: palette.pink,
     wallShade: palette.pinkShade,
     awning: [palette.red, palette.gold],
     awningShade: [palette.redShade, palette.goldShade],
+    pattern: 'kikko',
   },
 ] as const;
 const CLOSED_SCHEME = {
@@ -1678,6 +2081,7 @@ const CLOSED_SCHEME = {
   wallShade: palette.closedShade,
   awning: [palette.closed, palette.metal],
   awningShade: [palette.closedShade, palette.metalShade],
+  pattern: 'ichimatsu',
 } as const;
 
 const BOOTH_WALL = 34;
@@ -1705,6 +2109,9 @@ function booth(ctx: Ctx, slot: BoothSlot, name: string, t: number, glow: boolean
   const wall = BOOTH_WALL;
 
   poly(ctx, rectPoints({ x: x0 + 0.35, y: y0 + 0.35, w: s, h: s }), palette.shadow);
+  // The fourth corner's lantern, mostly hidden behind the booth.
+  const back = at(x0 - 0.06, y0 - 0.06, wall);
+  chochin(ctx, back[0], back[1], 0.8, t, slot.index * 3 + 3, palette.lantern);
   box(ctx, x0, y0, s, s, 0, wall, scheme.wall, scheme.wall, scheme.wallShade);
 
   // A window and counter on both faces we can see.
@@ -1767,23 +2174,28 @@ function booth(ctx: Ctx, slot: BoothSlot, name: string, t: number, glow: boolean
   );
   snowLid(ctx, x0 - 0.06, y0 - 0.06, s + 0.12, s + 0.12, wall + 3, snow);
 
-  // Striped awnings over each window.
+  // Awnings over each window, in a traditional pattern.
   const reach = open ? 0.42 : 0.12;
   const strips = 8;
-  for (let i = 0; i < strips; i++) {
-    const ya = lerp(y1 + 0.06, y0 - 0.06, i / strips);
-    const yb = lerp(y1 + 0.06, y0 - 0.06, (i + 1) / strips);
-    poly(
-      ctx,
-      [
-        at(x1 + 0.06, ya, wall),
-        at(x1 + 0.06, yb, wall),
-        at(x1 + 0.06 + reach, yb, wall - 8),
-        at(x1 + 0.06 + reach, ya, wall - 8),
-      ],
-      scheme.awningShade[i % 2],
-    );
-  }
+  const awningCell = 6;
+  onPatch(
+    ctx,
+    at(x1 + 0.06, y1 + 0.06, wall),
+    at(x1 + 0.06, y0 - 0.06, wall),
+    at(x1 + 0.06 + reach, y1 + 0.06, wall - 8),
+    32,
+    12,
+    () =>
+      drawPattern(
+        ctx,
+        scheme.pattern,
+        32,
+        12,
+        awningCell,
+        scheme.awningShade[0],
+        scheme.awningShade[1],
+      ),
+  );
   scallops(
     ctx,
     { x: x1 + 0.06 + reach, y: y1 + 0.06 },
@@ -1793,20 +2205,15 @@ function booth(ctx: Ctx, slot: BoothSlot, name: string, t: number, glow: boolean
     2.5,
     scheme.awningShade,
   );
-  for (let i = 0; i < strips; i++) {
-    const xa = lerp(x0 - 0.06, x1 + 0.06, i / strips);
-    const xb = lerp(x0 - 0.06, x1 + 0.06, (i + 1) / strips);
-    poly(
-      ctx,
-      [
-        at(xa, y1 + 0.06, wall),
-        at(xb, y1 + 0.06, wall),
-        at(xb, y1 + 0.06 + reach, wall - 8),
-        at(xa, y1 + 0.06 + reach, wall - 8),
-      ],
-      scheme.awning[i % 2],
-    );
-  }
+  onPatch(
+    ctx,
+    at(x0 - 0.06, y1 + 0.06, wall),
+    at(x1 + 0.06, y1 + 0.06, wall),
+    at(x0 - 0.06, y1 + 0.06 + reach, wall - 8),
+    32,
+    12,
+    () => drawPattern(ctx, scheme.pattern, 32, 12, awningCell, scheme.awning[0], scheme.awning[1]),
+  );
   scallops(
     ctx,
     { x: x0 - 0.06, y: y1 + 0.06 + reach },
@@ -1815,6 +2222,16 @@ function booth(ctx: Ctx, slot: BoothSlot, name: string, t: number, glow: boolean
     strips,
     2.5,
     scheme.awning,
+  );
+
+  // A chōchin hanging at each of the three front corners.
+  const corners: Pt[] = [
+    at(x0 - 0.06, y1 + 0.06 + reach, wall - 8),
+    at(x1 + 0.06 + reach * 0.7, y1 + 0.06 + reach * 0.7, wall - 5),
+    at(x1 + 0.06 + reach, y0 - 0.06, wall - 8),
+  ];
+  corners.forEach(([cx, cy], i) =>
+    chochin(ctx, cx, cy, 0.8, t, slot.index * 3 + i, i === 1 ? palette.orange : palette.lantern),
   );
 
   // The sign on the roof, with the game's name on it.
@@ -1877,9 +2294,11 @@ const PROP_HEIGHTS: Record<Prop['kind'], number> = {
   bench: 16,
   planter: 22,
   balloons: 52,
-  'bunting-pole': 0,
+  'bunting-pole': POLE_HEIGHT + 4,
   billboard: BILLBOARD_HEIGHT + 40,
   brazier: 44,
+  toro: 56,
+  'christmas-tree': 80,
 };
 
 /** Roughly the screen box a prop is drawn in. */
@@ -1953,14 +2372,19 @@ export function archBounds(map: MidwayMap): Box {
   const y = map.height - 1;
   const left = toScreen(map.avenueX + ARCH_LEFT - 0.6, y + 0.3);
   const right = toScreen(map.avenueX + ARCH_RIGHT + 0.8, y - 0.3);
-  return { left: left.x, right: right.x, top: right.y - ARCH_HEIGHT - 26, bottom: left.y };
+  return { left: left.x, right: right.x, top: right.y - ARCH_HEIGHT - 50, bottom: left.y };
 }
 
+/**
+ * A vermilion torii over the entrance: two pillars, the nuki tie beam, the
+ * kasagi lintel curving up at its ends, the carnival's name on a plaque
+ * between them, and chōchin hanging from the beam.
+ */
 export function drawArch(ctx: Ctx, map: MidwayMap, t: number) {
   const y = map.height - 0.75;
   const left = map.avenueX + ARCH_LEFT;
   const right = map.avenueX + ARCH_RIGHT;
-  for (const px of [left, right])
+  for (const px of [left, right]) {
     box(
       ctx,
       px,
@@ -1968,47 +2392,88 @@ export function drawArch(ctx: Ctx, map: MidwayMap, t: number) {
       0.26,
       0.26,
       0,
-      ARCH_HEIGHT,
-      palette.woodLight,
-      palette.wood,
-      palette.woodDark,
+      ARCH_HEIGHT + 12,
+      palette.red,
+      palette.red,
+      palette.redShade,
     );
+    // The black footing round the bottom of each pillar.
+    box(
+      ctx,
+      px - 0.04,
+      y - 0.19,
+      0.34,
+      0.34,
+      0,
+      6,
+      palette.lanternCap,
+      palette.lanternCap,
+      palette.ink,
+    );
+  }
   const centre = at((left + right + 0.26) / 2, y, ARCH_HEIGHT + 2);
   onPlane(ctx, centre, () => {
-    ctx.fillStyle = palette.gold;
-    ctx.beginPath();
-    ctx.ellipse(0, -10, 18, 14, 0, Math.PI, Math.PI * 2);
-    ctx.fill();
+    // The nuki, the tie beam running through both pillars.
     ctx.fillStyle = palette.red;
+    ctx.fillRect(-31, 6, 62, 4);
+    ctx.fillStyle = palette.redShade;
+    ctx.fillRect(-31, 9, 62, 1);
+    // The shimaki and the kasagi above it, black along the top.
+    ctx.fillStyle = palette.red;
+    ctx.fillRect(-31, -16.5, 62, 4);
     ctx.beginPath();
-    ctx.ellipse(0, -10, 12, 9, 0, Math.PI, Math.PI * 2);
+    ctx.moveTo(-38, -25);
+    ctx.quadraticCurveTo(0, -17, 38, -25);
+    ctx.lineTo(35, -20);
+    ctx.quadraticCurveTo(0, -12, -35, -20);
+    ctx.closePath();
     ctx.fill();
-    signBoard(ctx, 'TESSL CARNIVAL', 92, 20, {
-      board: palette.wood,
-      edge: palette.woodDark,
-      text: palette.gold,
+    ctx.strokeStyle = palette.lanternCap;
+    ctx.lineWidth = 2.2;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(-38, -25.5);
+    ctx.quadraticCurveTo(0, -17.5, 38, -25.5);
+    ctx.stroke();
+    ctx.lineCap = 'butt';
+
+    // The plaque, with the carnival's name on two lines.
+    ctx.fillStyle = palette.lanternCap;
+    ctx.beginPath();
+    ctx.roundRect(-22, -13, 44, 19, 2);
+    ctx.fill();
+    ctx.fillStyle = palette.ink;
+    ctx.beginPath();
+    ctx.roundRect(-20.5, -11.5, 41, 16, 1.5);
+    ctx.fill();
+    ctx.strokeStyle = palette.gold;
+    ctx.lineWidth = 0.8;
+    ctx.stroke();
+    ctx.font = canvasFont('small', 'bold');
+    ctx.fillStyle = palette.gold;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ['TESSL', 'CARNIVAL'].forEach((line, i) => {
+      const fit = Math.min(6.5 / theme.font.small, 36 / ctx.measureText(line).width);
+      ctx.save();
+      ctx.translate(0, -7.5 + i * 7.5);
+      ctx.scale(fit, fit);
+      ctx.fillText(line, 0, 1);
+      ctx.restore();
     });
-    for (let i = 0; i < 14; i++) {
-      ctx.fillStyle = Math.sin(t * 5 - i * 0.8) > 0 ? palette.cream : palette.goldShade;
-      ctx.beginPath();
-      ctx.arc(-44 + i * (88 / 13), 13.5, 1.3, 0, Math.PI * 2);
-      ctx.fill();
-    }
-    // A big red chōchin hanging under each end of the sign.
-    chochin(ctx, -34, 14, 1.6, t, 0, palette.lantern);
-    chochin(ctx, 34, 14, 1.6, t, 2, palette.lantern);
+
+    // A big chōchin hanging from the middle of the beam, and one by each pillar.
+    chochin(ctx, 0, 10, 1.8, t, 0, palette.lantern);
+    chochin(ctx, -28, 10, 1.1, t, 2, palette.orange);
+    chochin(ctx, 28, 10, 1.1, t, 4, palette.orange);
   });
-  for (const px of [left, right]) {
-    const top = at(px + 0.13, y - 0.02, ARCH_HEIGHT);
-    flag(ctx, top[0], top[1], t + px, palette.red);
-  }
 }
 
 // ── The sky ───────────────────────────────────────────────────────────────
 
 /**
- * The dawn sky, in CSS pixels: deep blue overhead, through lilac and pink, to
- * a warm glow on the horizon where the sun is coming up.
+ * The night sky, in CSS pixels: deep indigo overhead, through violet, to the
+ * warm orange glow of the market's lanterns along the horizon.
  */
 export function drawSky(ctx: Ctx, width: number, horizon: number, zoom: number, sunX: number) {
   const sky = ctx.createLinearGradient(0, horizon - 260 * zoom, 0, horizon);
@@ -2026,7 +2491,7 @@ export function drawSky(ctx: Ctx, width: number, horizon: number, zoom: number, 
   ctx.fillRect(sunX - radius, horizon - radius, radius * 2, radius + 2);
 }
 
-/** A faint wash of dawn light over the whole scene, pink above and cool blue below. */
+/** A faint wash of light over the whole scene, warm lantern light above and night indigo below. */
 export function drawDawnLight(ctx: Ctx, width: number, height: number) {
   const light = ctx.createLinearGradient(0, 0, 0, height);
   light.addColorStop(0, palette.dawnTop);
@@ -2142,7 +2607,7 @@ export function drawFloaters(ctx: Ctx, floaters: readonly Floater[]) {
     ctx.quadraticCurveTo(f.x + sway - 3, f.y + 13, f.x + sway, f.y + 18);
     ctx.stroke();
     oval(ctx, f.x + sway, f.y, 5, 6.5, f.color);
-    oval(ctx, f.x + sway - 1.8, f.y - 2.5, 1.4, 2, 'rgba(255,255,255,0.6)');
+    oval(ctx, f.x + sway - 1.8, f.y - 2.5, 1.4, 2, palette.shine);
   }
   ctx.globalAlpha = 1;
 }
@@ -2193,6 +2658,10 @@ export function drawProp(ctx: Ctx, prop: Prop, t: number, snow = 0) {
       return billboard(ctx, prop, t);
     case 'brazier':
       return brazier(ctx, prop, t);
+    case 'toro':
+      return toro(ctx, prop, t, snow);
+    case 'christmas-tree':
+      return christmasTree(ctx, prop, t, snow);
   }
 }
 
