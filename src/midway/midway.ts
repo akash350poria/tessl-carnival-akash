@@ -3,6 +3,7 @@ import {
   archBounds,
   BOOTH_SIGN_HEIGHT,
   boothBounds,
+  buntingBounds,
   drawArch,
   drawBlizzard,
   drawBooth,
@@ -151,6 +152,15 @@ export function startMidway(canvas: HTMLCanvasElement, options: MidwayOptions): 
       name: '',
     })),
   ];
+  // Strings of lanterns sort with everything else, a little in front of the
+  // nearer of their two poles, so a booth in front of a string hides it.
+  const lanternStrings = map.bunting.map(([a, b], n) => ({
+    depth: Math.max(a.x + a.y, b.x + b.y) + 1.5,
+    box: buntingBounds(a, b),
+    a,
+    b,
+    n,
+  }));
   const strolls = strollTiles(map);
   const visitors = createVisitors(map, 9, Math.random);
   const clouds: Cloud[] = Array.from({ length: 9 }, (_, i) => ({
@@ -459,6 +469,14 @@ export function startMidway(canvas: HTMLCanvasElement, options: MidwayOptions): 
         : () => drawProp(ctx, prop!, t, lid);
       drawables.push({ depth, box, draw: () => faded(box, depth, paint) });
     }
+    for (const { depth, box, a, b, n } of lanternStrings) {
+      if (!onScreen(box)) continue;
+      drawables.push({
+        depth,
+        box,
+        draw: () => faded(box, depth, () => drawBunting(ctx, a, b, n, t)),
+      });
+    }
     drawables
       .filter((d) => onScreen(d.box))
       .sort((a, b) => a.depth - b.depth)
@@ -466,7 +484,6 @@ export function startMidway(canvas: HTMLCanvasElement, options: MidwayOptions): 
 
     drawFrontHedge(ctx, map, snow.cover);
     if (onScreen(archBounds(map))) faded(archBounds(map), Infinity, () => drawArch(ctx, map, t));
-    drawBunting(ctx, map, t, visible);
     drawFloaters(ctx, floaters);
 
     // The dawn light over everything, and the snow falling through it.

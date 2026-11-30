@@ -65,14 +65,55 @@ describe('layoutMidway', () => {
     }
   });
 
-  it('strings lanterns along both cross paths as well as the avenue', () => {
-    const map = layoutMidway(['water-cannon']);
-    const along = map.bunting.filter(([a, b]) => a.y === b.y && Math.abs(a.x - b.x) > 0);
-    const rows = new Set(along.map(([a]) => a.y));
-    // Across the avenue at every row, and out along the two cross paths.
-    expect(along.some(([a, b]) => Math.max(a.x, b.x) <= map.avenueX - 1)).toBe(true);
-    expect(along.some(([a, b]) => Math.min(a.x, b.x) >= map.avenueX + 2)).toBe(true);
-    expect(rows.size).toBeGreaterThanOrEqual(2);
+  it('strings lanterns all round the ground: the back, both sides and both cross paths', () => {
+    const map = layoutMidway(['water-cannon', 'ring-toss', 'hook-a-duck']);
+    const strings = map.bunting;
+    const top = Math.min(...map.booths.map((b) => b.y));
+    const bottom = Math.max(...map.booths.map((b) => b.y + b.h));
+    // Along the back, behind the booths.
+    expect(strings.some(([a, b]) => a.y === b.y && a.y < top - 1)).toBe(true);
+    // Down both sides, just inside the hedge.
+    expect(strings.some(([a, b]) => a.x === 1 && b.x === 1)).toBe(true);
+    expect(strings.some(([a, b]) => a.x === map.width - 2 && b.x === map.width - 2)).toBe(true);
+    // Out along the cross paths at both ends of the booth rows, on both sides.
+    for (const y of [top - 1, bottom]) {
+      const row = strings.filter(([a, b]) => a.y === y && b.y === y);
+      expect(
+        row.some(([a, b]) => Math.max(a.x, b.x) < map.avenueX),
+        `left, y ${y}`,
+      ).toBe(true);
+      expect(
+        row.some(([a, b]) => Math.min(a.x, b.x) > map.avenueX + 1),
+        `right, y ${y}`,
+      ).toBe(true);
+    }
+    // Every string hangs between two poles.
+    const poles = new Set(
+      map.props.filter((p) => p.kind === 'bunting-pole').map((p) => `${p.x},${p.y}`),
+    );
+    for (const [a, b] of strings) {
+      expect(poles.has(`${a.x},${a.y}`)).toBe(true);
+      expect(poles.has(`${b.x},${b.y}`)).toBe(true);
+    }
+  });
+
+  it('hangs no lanterns over the booth rows, so the booth signs stay easy to read', () => {
+    for (const games of [1, 4, 6, 9]) {
+      const map = layoutMidway(Array.from({ length: games }, (_, i) => `game-${i}`));
+      // The booths, the avenue between them, and half a tile round them.
+      const left = Math.min(...map.booths.map((b) => b.x)) - 0.5;
+      const right = Math.max(...map.booths.map((b) => b.x + b.w)) + 0.5;
+      const top = Math.min(...map.booths.map((b) => b.y)) - 0.5;
+      const bottom = Math.max(...map.booths.map((b) => b.y + b.h)) + 0.5;
+      for (const [a, b] of map.bunting) {
+        for (let s = 0; s <= 1; s += 0.05) {
+          const x = a.x + 0.5 + (b.x - a.x) * s;
+          const y = a.y + 0.5 + (b.y - a.y) * s;
+          const over = x > left && x < right && y > top && y < bottom;
+          expect(over, `${games} games: string ${a.x},${a.y} to ${b.x},${b.y}`).toBe(false);
+        }
+      }
+    }
   });
 
   it('stands a tōrō either side of the avenue by the gate, and a Christmas tree by the big top', () => {

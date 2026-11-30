@@ -171,38 +171,32 @@ export function layoutMidway(gameIds: readonly string[]): MidwayMap {
     block(booth);
   }
 
-  // Poles either side of the avenue between booth rows, with bunting strung
-  // across the avenue and along it.
+  // Strings of lanterns all round the ground, hung from poles, but none over
+  // the booth rows, so the booth signs stay easy to read.
   const bunting: [Point, Point][] = [];
-  for (let row = 0; row <= rows; row++) {
-    const y = FIRST_ROW_Y - 1 + row * ROW_SPACING;
-    const left = { x: AVENUE_X - 1, y };
-    const right = { x: AVENUE_X + 2, y };
-    add('bunting-pole', left.x, left.y);
-    add('bunting-pole', right.x, right.y);
-    bunting.push([left, right]);
-    if (row > 0) {
-      bunting.push([{ x: left.x, y: y - ROW_SPACING }, left]);
-      bunting.push([{ x: right.x, y: y - ROW_SPACING }, right]);
-    }
-  }
-  // More strings of lanterns along both cross paths, from poles on their
-  // avenue side out to either side of the avenue.
-  const strings = (y: number, xs: readonly number[]) => {
-    for (const x of xs) {
-      const standing = props.some((p) => p.kind === 'bunting-pole' && p.x === x && p.y === y);
-      if (!standing) add('bunting-pole', x, y);
-    }
-    for (let i = 1; i < xs.length; i++)
-      bunting.push([
-        { x: xs[i - 1], y },
-        { x: xs[i], y },
-      ]);
+  const pole = (point: Point) => {
+    const standing = props.some(
+      (p) => p.kind === 'bunting-pole' && p.x === point.x && p.y === point.y,
+    );
+    if (!standing) add('bunting-pole', point.x, point.y);
   };
-  strings(FIRST_ROW_Y - 1, [3, 7, AVENUE_X - 1]);
-  strings(FIRST_ROW_Y - 1, [AVENUE_X + 2, 16]);
-  strings(avenueEnd - 1, [3, 7, AVENUE_X - 1]);
-  strings(avenueEnd - 1, [AVENUE_X + 2, 16, 21]);
+  const strings = (points: readonly Point[]) => {
+    points.forEach(pole);
+    for (let i = 1; i < points.length; i++) bunting.push([points[i - 1], points[i]]);
+  };
+  const across = (y: number, xs: readonly number[]) => strings(xs.map((x) => ({ x, y })));
+  const down = (x: number, ys: readonly number[]) => strings(ys.map((y) => ({ x, y })));
+  // Along the back, past the tents, and over the head of the avenue by the big top.
+  across(5, [2, 6, AVENUE_X - 1, AVENUE_X + 2, 17, 21]);
+  // Out along both cross paths, stopping short of the booths.
+  across(FIRST_ROW_Y - 1, [3, AVENUE_X - 4]);
+  across(FIRST_ROW_Y - 1, [AVENUE_X + 5, AVENUE_X + 7]);
+  across(avenueEnd - 1, [3, AVENUE_X - 4]);
+  across(avenueEnd - 1, [AVENUE_X + 6, 21]);
+  // Down both sides of the ground, just inside the hedge.
+  const sides = Array.from({ length: rows }, (_, row) => FIRST_ROW_Y + row * ROW_SPACING);
+  down(1, sides);
+  down(width - 2, sides);
 
   // Beside the booths: wagons and carts on the left, a tent and carts on the right.
   const side = FIRST_ROW_Y;

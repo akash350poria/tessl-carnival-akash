@@ -1935,30 +1935,42 @@ function buntingPole(ctx: Ctx, prop: Prop) {
   knob(ctx, x, y - POLE_HEIGHT - 1);
 }
 
+/** Where a string of lanterns hangs from the top of each of its two poles. */
+function stringEnds(a: Point, b: Point): [Pt, Pt] {
+  return [at(a.x + 0.5, a.y + 0.5, POLE_HEIGHT - 2), at(b.x + 0.5, b.y + 0.5, POLE_HEIGHT - 2)];
+}
+
+/** The screen box a string of lanterns between two poles is drawn in, sag and glow included. */
+export function buntingBounds(a: Point, b: Point): Box {
+  const [p, q] = stringEnds(a, b);
+  const sag = Math.hypot(q[0] - p[0], q[1] - p[1]) * 0.12;
+  return {
+    left: Math.min(p[0], q[0]) - 10,
+    right: Math.max(p[0], q[0]) + 10,
+    top: Math.min(p[1], q[1]) - 10,
+    bottom: Math.max(p[1], q[1]) + sag + 20,
+  };
+}
+
 /**
- * Strings of chōchin lanterns between the poles, skipping any strung outside
- * the view. A few strings are Christmas red and green.
+ * The `n`th string of chōchin lanterns, hung between the poles at `a` and `b`.
+ * A few strings are Christmas red and green.
  */
-export function drawBunting(ctx: Ctx, map: MidwayMap, t: number, view: Box) {
-  map.bunting.forEach(([a, b], n) => {
-    const p = at(a.x + 0.5, a.y + 0.5, POLE_HEIGHT - 2);
-    const q = at(b.x + 0.5, b.y + 0.5, POLE_HEIGHT - 2);
-    if (Math.max(p[0], q[0]) < view.left || Math.min(p[0], q[0]) > view.right) return;
-    if (Math.max(p[1], q[1]) + 20 < view.top || Math.min(p[1], q[1]) > view.bottom) return;
-    const sag = Math.hypot(q[0] - p[0], q[1] - p[1]) * 0.12;
-    const points: Pt[] = [];
-    const count = 10;
-    for (let i = 0; i <= count; i++) {
-      const s = i / count;
-      points.push([lerp(p[0], q[0], s), lerp(p[1], q[1], s) + 4 * sag * s * (1 - s)]);
-    }
-    stroke(ctx, points, palette.woodDark, 0.6);
-    const colors = isChristmasString(n) ? CHRISTMAS_COLORS : LANTERN_COLORS;
-    for (let i = 1; i < count; i++) {
-      const [x, y] = points[i];
-      chochin(ctx, x, y, 1, t, n + i, colors[(i + n) % colors.length]);
-    }
-  });
+export function drawBunting(ctx: Ctx, a: Point, b: Point, n: number, t: number) {
+  const [p, q] = stringEnds(a, b);
+  const sag = Math.hypot(q[0] - p[0], q[1] - p[1]) * 0.12;
+  const points: Pt[] = [];
+  const count = 10;
+  for (let i = 0; i <= count; i++) {
+    const s = i / count;
+    points.push([lerp(p[0], q[0], s), lerp(p[1], q[1], s) + 4 * sag * s * (1 - s)]);
+  }
+  stroke(ctx, points, palette.woodDark, 0.6);
+  const colors = isChristmasString(n) ? CHRISTMAS_COLORS : LANTERN_COLORS;
+  for (let i = 1; i < count; i++) {
+    const [x, y] = points[i];
+    chochin(ctx, x, y, 1, t, n + i, colors[(i + n) % colors.length]);
+  }
 }
 
 function ferrisWheel(ctx: Ctx, prop: Prop, t: number) {
