@@ -33,17 +33,18 @@ import {
 } from './render';
 import {
   createCountdown,
+  createFireworks,
   launchShow,
   secondsLeft,
   updateCountdown,
-  updateSparks,
-  type Spark,
+  updateFireworks,
 } from './fireworks';
 import { createFlakes, createSnowfield, roofSnow, updateFlakes, updateSnow } from './snow';
 import {
   boothInReach,
   createVisitors,
   createWalker,
+  drinksCartInReach,
   findPath,
   followPath,
   inputDirection,
@@ -65,11 +66,17 @@ export interface MidwayOptions {
   onPlay(gameId: string): void;
   /** Called whenever the booth in reach changes. */
   onReach(booth: BoothSlot | undefined): void;
+  /** Called whenever the Drinks cart in reach changes. */
+  onDrinksReach?(cart: Prop | undefined): void;
+  /** Called when the player picks a drink with a number key, from 0. */
+  onDrink?(index: number): void;
 }
 
 export interface MidwayControls {
   /** Walks the player to a game's booth. */
   walkTo(gameId: string): void;
+  /** Puts a steaming cup in the player's hand for a few seconds. */
+  holdCup(): void;
   stop(): void;
 }
 
@@ -84,6 +91,9 @@ const MOVE_KEYS: Record<string, [number, number]> = {
   KeyD: [1, 0],
 };
 const PLAY_KEYS = new Set(['KeyE', 'Enter', 'Space']);
+const DRINK_KEYS = ['1', '2', '3', '4'];
+/** How long the player holds a drink, in seconds. */
+const CUP_SECONDS = 6;
 const DEVCON_URL =
   'https://tessl.io/devcon?utm_source=carnival&utm_medium=midway-billboard&utm_campaign=tessl-carnival';
 const MIN_QUALITY = 0.5;
@@ -131,9 +141,11 @@ export function startMidway(canvas: HTMLCanvasElement, options: MidwayOptions): 
   const flakes = calm ? [] : createFlakes(FLAKES, Math.random);
   // Every 30 seconds, fireworks. With reduced motion the countdown still runs, but nothing bursts.
   const countdown = createCountdown();
-  const sparks: Spark[] = [];
+  const fireworks = createFireworks();
   let nextFloater = 2;
   let inReach: BoothSlot | undefined;
+  let drinksInReach: Prop | undefined;
+  let cupLeft = 0;
   let destination: Point | undefined;
 
   let dpr = 1;
@@ -184,6 +196,9 @@ export function startMidway(canvas: HTMLCanvasElement, options: MidwayOptions): 
     } else if (PLAY_KEYS.has(event.code) && !isControl(event.target) && inReach?.gameId) {
       event.preventDefault();
       play(inReach);
+    } else if (drinksInReach && DRINK_KEYS.includes(event.key)) {
+      event.preventDefault();
+      options.onDrink?.(DRINK_KEYS.indexOf(event.key));
     }
   };
   const onKeyUp = (event: KeyboardEvent) => keys.delete(event.code);
@@ -381,7 +396,8 @@ export function startMidway(canvas: HTMLCanvasElement, options: MidwayOptions): 
       {
         depth: playerDepth,
         box: walkerBox(player),
-        draw: () => drawWalker(ctx, player, PLAYER_LOOK, true, t),
+        draw: () =>
+          drawWalker(ctx, player, PLAYER_LOOK, true, t, cupLeft > 0 ? { still: calm } : undefined),
       },
     ];
     for (const item of scenery) {
@@ -409,7 +425,7 @@ export function startMidway(canvas: HTMLCanvasElement, options: MidwayOptions): 
     drawDawnLight(ctx, canvas.clientWidth, canvas.clientHeight);
     // Fireworks fill the sky down to the horizon, or the top of the view when the sky is out of sight.
     const sky = Math.min(Math.max(horizon, canvas.clientHeight * 0.3), canvas.clientHeight * 0.6);
-    drawFireworks(ctx, sparks, canvas.clientWidth, sky);
+    drawFireworks(ctx, fireworks, canvas.clientWidth, sky);
     drawSnowfall(ctx, flakes, canvas.clientWidth, canvas.clientHeight, t);
     drawCountdown(ctx, secondsLeft(countdown), canvas.clientWidth);
 
@@ -461,13 +477,20 @@ export function startMidway(canvas: HTMLCanvasElement, options: MidwayOptions): 
       inReach = reach;
       options.onReach(reach);
     }
+    // A booth in reach takes the card, so only look for the Drinks cart without one.
+    const drinks = reach ? undefined : drinksCartInReach(map, player);
+    if (drinks !== drinksInReach) {
+      drinksInReach = drinks;
+      options.onDrinksReach?.(drinks);
+    }
+    cupLeft = Math.max(0, cupLeft - dt);
 
     updateFloaters(dt);
     updateSnow(snow, dt);
     updateFlakes(flakes, dt);
     const shows = updateCountdown(countdown, dt);
-    if (shows > 0 && !calm) sparks.push(...launchShow(palette.fireworks, Math.random));
-    updateSparks(sparks, dt);
+    if (shows > 0 && !calm) launchShow(fireworks, palette.fireworks, Math.random);
+    updateFireworks(fireworks, dt, palette.fireworks, Math.random);
     updateCamera(dt);
     draw(time / 1000);
     frame = requestAnimationFrame(loop);
@@ -478,6 +501,9 @@ export function startMidway(canvas: HTMLCanvasElement, options: MidwayOptions): 
     walkTo(gameId) {
       const booth = map.booths.find((b) => b.gameId === gameId);
       if (booth) walkToBooth(booth);
+    },
+    holdCup() {
+      cupLeft = CUP_SECONDS;
     },
     stop() {
       cancelAnimationFrame(frame);

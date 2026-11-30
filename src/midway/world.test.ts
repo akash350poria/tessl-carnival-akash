@@ -2,8 +2,10 @@ import { describe, expect, it } from 'vitest';
 import {
   boothInReach,
   canStand,
+  CART_KINDS,
   createVisitors,
   createWalker,
+  drinksCartInReach,
   findPath,
   followPath,
   inputDirection,
@@ -201,6 +203,26 @@ describe('boothInReach', () => {
     const booth = map.booths[0];
     expect(boothInReach(map, { x: booth.x + 1, y: booth.y + booth.h + 0.5 })).toBe(booth);
     expect(boothInReach(map, map.spawn)).toBeUndefined();
+  });
+});
+
+describe('drinksCartInReach', () => {
+  it('finds the Drinks cart the player is standing at, and no other cart', () => {
+    for (const count of [1, 9]) {
+      const map = layoutMidway(Array.from({ length: count }, (_, i) => `game-${i}`));
+      const carts = map.props.filter((p) => p.kind === 'cart');
+      const drinks = carts.filter((c) => CART_KINDS[c.variant % CART_KINDS.length] === 'Drinks');
+      expect(drinks.length).toBeGreaterThan(0);
+      for (const cart of carts) {
+        const beside = { x: cart.x + 0.5, y: cart.y + cart.h + 0.5 };
+        expect(drinksCartInReach(map, beside)).toBe(drinks.includes(cart) ? cart : undefined);
+      }
+    }
+  });
+
+  it('finds nothing out in the open', () => {
+    const map = layoutMidway(['water-cannon']);
+    expect(drinksCartInReach(map, map.spawn)).toBeUndefined();
   });
 });
 

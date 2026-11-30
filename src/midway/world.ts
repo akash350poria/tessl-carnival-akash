@@ -477,6 +477,30 @@ export function boothInReach(
   return nearest;
 }
 
+/** Whether a prop is a Drinks cart. */
+export function isDrinksCart(prop: Prop): boolean {
+  return prop.kind === 'cart' && CART_KINDS[prop.variant % CART_KINDS.length] === 'Drinks';
+}
+
+/** The Drinks cart the walker is close enough to visit, if any. */
+export function drinksCartInReach(
+  map: MidwayMap,
+  point: Point,
+  reach = BOOTH_REACH,
+): Prop | undefined {
+  let nearest: Prop | undefined;
+  let nearestDistance = reach;
+  for (const prop of map.props) {
+    if (!isDrinksCart(prop)) continue;
+    const distance = distanceToRect(point, prop);
+    if (distance <= nearestDistance) {
+      nearest = prop;
+      nearestDistance = distance;
+    }
+  }
+  return nearest;
+}
+
 /** A walk to the open tile beside a booth that is closest to `from`. */
 export function pathToBooth(map: MidwayMap, from: Point, booth: BoothSlot): Point[] | undefined {
   let best: Point[] | undefined;

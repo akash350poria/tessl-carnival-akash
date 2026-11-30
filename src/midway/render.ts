@@ -1,7 +1,7 @@
 import { canvasFont, theme } from '../carnival';
 import bannerUrl from './aidevcon-banner.png';
 import { palette } from './palette';
-import { sparkGlow, type Spark } from './fireworks';
+import { RISE, shellHeight, sparkColor, sparkGlow, type Fireworks } from './fireworks';
 import { isChristmasString, lanternFlicker } from './lanterns';
 import type { Flake, Snowfield } from './snow';
 import {
@@ -2350,16 +2350,58 @@ export const PLAYER_LOOK: Look = {
   cap: palette.gold,
 };
 
-export function drawWalker(ctx: Ctx, walker: Walker, look: Look, player = false, t = 0) {
+/**
+ * A paper cup of something hot in the walker's hand, with wisps of steam
+ * rising off it. With `still`, the steam hangs where it is.
+ */
+function steamingCup(ctx: Ctx, x: number, y: number, t: number, still: boolean) {
+  ctx.fillStyle = palette.cream;
+  ctx.beginPath();
+  ctx.moveTo(x - 1.8, y - 4.5);
+  ctx.lineTo(x + 1.8, y - 4.5);
+  ctx.lineTo(x + 1.3, y);
+  ctx.lineTo(x - 1.3, y);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = palette.red;
+  ctx.fillRect(x - 1.6, y - 3, 3.2, 1.3);
+  ctx.lineCap = 'round';
+  ctx.strokeStyle = palette.steam;
+  ctx.lineWidth = 0.8;
+  for (let i = 0; i < 3; i++) {
+    // Each wisp rises, sways and fades, one after another.
+    const age = still ? (i + 0.5) / 3 : (t * 0.7 + i / 3) % 1;
+    const sx = x - 1 + i;
+    const sy = y - 6 - age * 8;
+    ctx.globalAlpha = 1 - age;
+    ctx.beginPath();
+    ctx.moveTo(sx, sy + 2.5);
+    ctx.quadraticCurveTo(sx + Math.sin(age * 6 + i) * 1.6, sy + 1.2, sx, sy);
+    ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
+}
+
+export function drawWalker(
+  ctx: Ctx,
+  walker: Walker,
+  look: Look,
+  player = false,
+  t = 0,
+  /** A steaming cup in hand; `still` keeps its steam from moving. */
+  cup?: { still: boolean },
+) {
   const p = toScreen(walker.x, walker.y);
   const swing = walker.walking ? Math.sin(walker.stride * Math.PI * 2.2) : 0;
+  const dir = walker.flipped ? -1 : 1;
   person(ctx, p.x, p.y, look, {
     swing,
     back: walker.facing === 'back',
-    dir: walker.flipped ? -1 : 1,
+    dir,
     player,
     t,
   });
+  if (cup) steamingCup(ctx, p.x + dir * (5.2 + swing), p.y - 7.2, t, cup.still);
 }
 
 // ── The gate ──────────────────────────────────────────────────────────────
@@ -2523,21 +2565,36 @@ export function drawSnowfall(
 }
 
 /**
- * Fireworks bursting in the sky, in CSS pixels. `sky` is how far down the view
- * the sky reaches; each spark leaves a short trail behind it as it flies.
+ * Fireworks in the sky, in CSS pixels. `sky` is how far down the view the sky
+ * reaches. Shells climb with a faint tail; each spark leaves a trail behind it
+ * as it flies, longer for kiku and willow shells.
  */
-export function drawFireworks(ctx: Ctx, sparks: readonly Spark[], width: number, sky: number) {
+export function drawFireworks(ctx: Ctx, fireworks: Fireworks, width: number, sky: number) {
   ctx.lineCap = 'round';
+  ctx.lineWidth = 1.5;
+  for (const shell of fireworks.shells) {
+    const height = shellHeight(shell);
+    if (height === undefined) continue;
+    const x = shell.x * width;
+    const y = height * sky;
+    // The tail fades as the shell slows near the top of its climb.
+    ctx.globalAlpha = 0.6 * (1 - shell.age / RISE) + 0.2;
+    ctx.strokeStyle = shell.color;
+    ctx.beginPath();
+    ctx.moveTo(x, y + sky * 0.08);
+    ctx.lineTo(x, y);
+    ctx.stroke();
+  }
   ctx.lineWidth = 2;
-  for (const spark of sparks) {
+  for (const spark of fireworks.sparks) {
     const glow = sparkGlow(spark);
     if (glow === 0) continue;
     const x = spark.x * width + spark.dx * sky;
     const y = (spark.y + spark.dy) * sky;
     ctx.globalAlpha = glow;
-    ctx.strokeStyle = spark.color;
+    ctx.strokeStyle = sparkColor(spark);
     ctx.beginPath();
-    ctx.moveTo(x - spark.vx * sky * 0.08, y - spark.vy * sky * 0.08);
+    ctx.moveTo(x - spark.vx * sky * spark.trail, y - spark.vy * sky * spark.trail);
     ctx.lineTo(x, y);
     ctx.stroke();
   }

@@ -37,6 +37,7 @@ export const palette = {
   snow: '#eef1ff',
   snowShade: '#c4caf0',
   snowFlake: 'rgba(255, 255, 255, 0.85)',
+  steam: 'rgba(255, 255, 255, 0.7)',
 
   fire: '#ff8a2a',
   fireCore: '#ffe08a',
@@ -100,12 +101,18 @@ export const palette = {
   tabi: '#f4f1ea',
   bunting: [colors.stripeA, colors.accent, colors.jade, colors.sakura, colors.lantern],
   balloons: [colors.stripeA, colors.accent, colors.sakura, colors.jade, colors.lantern],
-  fireworks: [
-    colors.accent,
-    colors.stripeA,
-    colors.stripeB,
-    colors.sakura,
-    colors.jade,
-    colors.lantern,
-  ],
+  fireworks: {
+    festival: [
+      colors.stripeA,
+      colors.accent,
+      colors.jade,
+      colors.sakura,
+      colors.water,
+      colors.lantern,
+    ],
+    willow: '#ffc85a',
+    tree: '#3fcf6a',
+    star: colors.accent,
+    crackle: '#ffffff',
+  },
 } as const;
