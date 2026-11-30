@@ -7,10 +7,12 @@ import {
   drawBooth,
   drawBunting,
   drawCloud,
+  drawCountdown,
   drawDawnLight,
   drawFloaters,
   drawFrontHedge,
   drawField,
+  drawFireworks,
   drawGroundLayer,
   drawProp,
   drawSky,
@@ -28,6 +30,14 @@ import {
   type Floater,
   type GroundLayer,
 } from './render';
+import {
+  createCountdown,
+  launchShow,
+  secondsLeft,
+  updateCountdown,
+  updateSparks,
+  type Spark,
+} from './fireworks';
 import { createFlakes, createSnowfield, roofSnow, updateFlakes, updateSnow } from './snow';
 import {
   boothInReach,
@@ -116,6 +126,9 @@ export function startMidway(canvas: HTMLCanvasElement, options: MidwayOptions): 
   // With reduced motion, no snow falls, and the midway opens already snowed in.
   const snow = createSnowfield(map, calm ? 1 : undefined);
   const flakes = calm ? [] : createFlakes(FLAKES, Math.random);
+  // Every 30 seconds, fireworks. With reduced motion the countdown still runs, but nothing bursts.
+  const countdown = createCountdown();
+  const sparks: Spark[] = [];
   let nextFloater = 2;
   let inReach: BoothSlot | undefined;
   let destination: Point | undefined;
@@ -391,7 +404,11 @@ export function startMidway(canvas: HTMLCanvasElement, options: MidwayOptions): 
     // The dawn light over everything, and the snow falling through it.
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     drawDawnLight(ctx, canvas.clientWidth, canvas.clientHeight);
+    // Fireworks fill the sky down to the horizon, or the top of the view when the sky is out of sight.
+    const sky = Math.min(Math.max(horizon, canvas.clientHeight * 0.3), canvas.clientHeight * 0.6);
+    drawFireworks(ctx, sparks, canvas.clientWidth, sky);
     drawSnowfall(ctx, flakes, canvas.clientWidth, canvas.clientHeight, t);
+    drawCountdown(ctx, secondsLeft(countdown), canvas.clientWidth);
 
     // The prompt over the booth in reach, at full resolution.
     if (inReach?.gameId) {
@@ -445,6 +462,9 @@ export function startMidway(canvas: HTMLCanvasElement, options: MidwayOptions): 
     updateFloaters(dt);
     updateSnow(snow, dt);
     updateFlakes(flakes, dt);
+    const shows = updateCountdown(countdown, dt);
+    if (shows > 0 && !calm) sparks.push(...launchShow(palette.fireworks, Math.random));
+    updateSparks(sparks, dt);
     updateCamera(dt);
     draw(time / 1000);
     frame = requestAnimationFrame(loop);

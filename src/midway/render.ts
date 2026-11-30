@@ -1,6 +1,7 @@
 import { canvasFont, theme } from '../carnival';
 import bannerUrl from './aidevcon-banner.png';
 import { palette } from './palette';
+import { sparkGlow, type Spark } from './fireworks';
 import type { Flake, Snowfield } from './snow';
 import {
   CART_KINDS,
@@ -2054,6 +2055,51 @@ export function drawSnowfall(
     }
     ctx.fill();
   }
+}
+
+/**
+ * Fireworks bursting in the sky, in CSS pixels. `sky` is how far down the view
+ * the sky reaches; each spark leaves a short trail behind it as it flies.
+ */
+export function drawFireworks(ctx: Ctx, sparks: readonly Spark[], width: number, sky: number) {
+  ctx.lineCap = 'round';
+  ctx.lineWidth = 2;
+  for (const spark of sparks) {
+    const glow = sparkGlow(spark);
+    if (glow === 0) continue;
+    const x = spark.x * width + spark.dx * sky;
+    const y = (spark.y + spark.dy) * sky;
+    ctx.globalAlpha = glow;
+    ctx.strokeStyle = spark.color;
+    ctx.beginPath();
+    ctx.moveTo(x - spark.vx * sky * 0.08, y - spark.vy * sky * 0.08);
+    ctx.lineTo(x, y);
+    ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
+  ctx.lineCap = 'butt';
+}
+
+/** The countdown to the next fireworks, at the top of the view, in CSS pixels. */
+export function drawCountdown(ctx: Ctx, seconds: number, width: number) {
+  const { colors, radius } = theme;
+  const text = `Fireworks in ${seconds}s`;
+  ctx.font = canvasFont('body', 'bold');
+  const w = ctx.measureText(text).width + 28;
+  const h = theme.font.body + 16;
+  const x = width / 2;
+  const y = 16 + h / 2;
+  ctx.fillStyle = colors.background;
+  ctx.strokeStyle = colors.accent;
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.roundRect(x - w / 2, y - h / 2, w, h, Math.min(radius, h / 2));
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = seconds <= 5 ? colors.accent : colors.text;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(text, x, y + 1);
 }
 
 export interface Cloud {
