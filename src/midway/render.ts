@@ -1931,16 +1931,58 @@ export const PLAYER_LOOK: Look = {
   cap: palette.gold,
 };
 
-export function drawWalker(ctx: Ctx, walker: Walker, look: Look, player = false, t = 0) {
+/**
+ * A paper cup of something hot in the walker's hand, with wisps of steam
+ * rising off it. With `still`, the steam hangs where it is.
+ */
+function steamingCup(ctx: Ctx, x: number, y: number, t: number, still: boolean) {
+  ctx.fillStyle = palette.cream;
+  ctx.beginPath();
+  ctx.moveTo(x - 1.8, y - 4.5);
+  ctx.lineTo(x + 1.8, y - 4.5);
+  ctx.lineTo(x + 1.3, y);
+  ctx.lineTo(x - 1.3, y);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = palette.red;
+  ctx.fillRect(x - 1.6, y - 3, 3.2, 1.3);
+  ctx.lineCap = 'round';
+  ctx.strokeStyle = palette.steam;
+  ctx.lineWidth = 0.8;
+  for (let i = 0; i < 3; i++) {
+    // Each wisp rises, sways and fades, one after another.
+    const age = still ? (i + 0.5) / 3 : (t * 0.7 + i / 3) % 1;
+    const sx = x - 1 + i;
+    const sy = y - 6 - age * 8;
+    ctx.globalAlpha = 1 - age;
+    ctx.beginPath();
+    ctx.moveTo(sx, sy + 2.5);
+    ctx.quadraticCurveTo(sx + Math.sin(age * 6 + i) * 1.6, sy + 1.2, sx, sy);
+    ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
+}
+
+export function drawWalker(
+  ctx: Ctx,
+  walker: Walker,
+  look: Look,
+  player = false,
+  t = 0,
+  /** A steaming cup in hand; `still` keeps its steam from moving. */
+  cup?: { still: boolean },
+) {
   const p = toScreen(walker.x, walker.y);
   const swing = walker.walking ? Math.sin(walker.stride * Math.PI * 2.2) : 0;
+  const dir = walker.flipped ? -1 : 1;
   person(ctx, p.x, p.y, look, {
     swing,
     back: walker.facing === 'back',
-    dir: walker.flipped ? -1 : 1,
+    dir,
     player,
     t,
   });
+  if (cup) steamingCup(ctx, p.x + dir * (5.2 + swing), p.y - 7.2, t, cup.still);
 }
 
 // ── The gate ──────────────────────────────────────────────────────────────

@@ -43,6 +43,7 @@ import {
   boothInReach,
   createVisitors,
   createWalker,
+  drinksCartInReach,
   findPath,
   followPath,
   inputDirection,
@@ -64,11 +65,17 @@ export interface MidwayOptions {
   onPlay(gameId: string): void;
   /** Called whenever the booth in reach changes. */
   onReach(booth: BoothSlot | undefined): void;
+  /** Called whenever the Drinks cart in reach changes. */
+  onDrinksReach?(cart: Prop | undefined): void;
+  /** Called when the player picks a drink with a number key, from 0. */
+  onDrink?(index: number): void;
 }
 
 export interface MidwayControls {
   /** Walks the player to a game's booth. */
   walkTo(gameId: string): void;
+  /** Puts a steaming cup in the player's hand for a few seconds. */
+  holdCup(): void;
   stop(): void;
 }
 
@@ -83,6 +90,9 @@ const MOVE_KEYS: Record<string, [number, number]> = {
   KeyD: [1, 0],
 };
 const PLAY_KEYS = new Set(['KeyE', 'Enter', 'Space']);
+const DRINK_KEYS = ['1', '2', '3', '4'];
+/** How long the player holds a drink, in seconds. */
+const CUP_SECONDS = 6;
 const DEVCON_URL =
   'https://tessl.io/devcon?utm_source=carnival&utm_medium=midway-billboard&utm_campaign=tessl-carnival';
 const MIN_QUALITY = 0.5;
@@ -131,6 +141,8 @@ export function startMidway(canvas: HTMLCanvasElement, options: MidwayOptions): 
   const sparks: Spark[] = [];
   let nextFloater = 2;
   let inReach: BoothSlot | undefined;
+  let drinksInReach: Prop | undefined;
+  let cupLeft = 0;
   let destination: Point | undefined;
 
   let dpr = 1;
@@ -181,6 +193,9 @@ export function startMidway(canvas: HTMLCanvasElement, options: MidwayOptions): 
     } else if (PLAY_KEYS.has(event.code) && !isControl(event.target) && inReach?.gameId) {
       event.preventDefault();
       play(inReach);
+    } else if (drinksInReach && DRINK_KEYS.includes(event.key)) {
+      event.preventDefault();
+      options.onDrink?.(DRINK_KEYS.indexOf(event.key));
     }
   };
   const onKeyUp = (event: KeyboardEvent) => keys.delete(event.code);
@@ -378,7 +393,8 @@ export function startMidway(canvas: HTMLCanvasElement, options: MidwayOptions): 
       {
         depth: playerDepth,
         box: walkerBox(player),
-        draw: () => drawWalker(ctx, player, PLAYER_LOOK, true, t),
+        draw: () =>
+          drawWalker(ctx, player, PLAYER_LOOK, true, t, cupLeft > 0 ? { still: calm } : undefined),
       },
     ];
     for (const item of scenery) {
@@ -458,6 +474,13 @@ export function startMidway(canvas: HTMLCanvasElement, options: MidwayOptions): 
       inReach = reach;
       options.onReach(reach);
     }
+    // A booth in reach takes the card, so only look for the Drinks cart without one.
+    const drinks = reach ? undefined : drinksCartInReach(map, player);
+    if (drinks !== drinksInReach) {
+      drinksInReach = drinks;
+      options.onDrinksReach?.(drinks);
+    }
+    cupLeft = Math.max(0, cupLeft - dt);
 
     updateFloaters(dt);
     updateSnow(snow, dt);
@@ -475,6 +498,9 @@ export function startMidway(canvas: HTMLCanvasElement, options: MidwayOptions): 
     walkTo(gameId) {
       const booth = map.booths.find((b) => b.gameId === gameId);
       if (booth) walkToBooth(booth);
+    },
+    holdCup() {
+      cupLeft = CUP_SECONDS;
     },
     stop() {
       cancelAnimationFrame(frame);

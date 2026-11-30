@@ -36,6 +36,7 @@ export const palette = {
   snow: '#f6f8ff',
   snowShade: '#d3ddf0',
   snowFlake: 'rgba(255, 255, 255, 0.85)',
+  steam: 'rgba(255, 255, 255, 0.7)',
 
   fire: '#ff8a2a',
   fireCore: '#ffe08a',

@@ -231,6 +231,40 @@ kbd {
   display: none;
 }
 
+.drinks-card .drinks {
+  display: grid;
+  gap: 6px;
+  margin: 0 0 10px;
+  padding: 0;
+  list-style: none;
+}
+
+.drinks-card button {
+  width: 100%;
+  padding: 6px 10px;
+  border: 1px solid var(--color-accent);
+  border-radius: var(--radius);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.drinks-card button:hover,
+.drinks-card button:focus-visible {
+  background: color-mix(in srgb, var(--color-accent) 20%, transparent);
+}
+
+.drinks-card .thanks {
+  margin: 0;
+  font-weight: bold;
+}
+
+.drinks-card .thanks:empty {
+  display: none;
+}
+
 .play {
   display: inline-block;
   padding: 8px 20px;

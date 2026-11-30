@@ -10,6 +10,9 @@ applyTheme();
 const app = document.querySelector<HTMLElement>('#app')!;
 let stop: (() => void) | undefined;
 
+/** The warm winter drinks on the Drinks cart's menu, picked with 1 to 4. */
+const DRINKS = ['Hot amazake', 'Matcha latte', 'Yuzu hot cider', 'Hot cocoa with a candy cane'];
+
 function bestText(game: CarnivalGame): string {
   const best = bestScore(game.id);
   return best === undefined ? 'No scores yet' : `Best: ${best}`;
@@ -47,6 +50,12 @@ function renderMidway() {
         <p class="best"></p>
         <a class="play">Play</a>
       </div>
+      <div class="booth-card drinks-card" aria-live="polite" hidden>
+        <h2>Drinks</h2>
+        <p class="description">Something warm for a winter morning. Pick one:</p>
+        <ol class="drinks"></ol>
+        <p class="thanks"></p>
+      </div>
     </section>`;
 
   const link = carnivalLink(location.href);
@@ -80,10 +89,29 @@ function renderMidway() {
     if (game) link.href = `#/play/${game.id}`;
   };
 
+  const drinksCard = app.querySelector<HTMLElement>('.drinks-card')!;
+  const thanks = drinksCard.querySelector('.thanks')!;
+  const pickDrink = (index: number) => {
+    thanks.textContent = `Here's your ${DRINKS[index].toLowerCase()}. Warm hands, warm heart. Merry Christmas!`;
+    midway.holdCup();
+  };
+  DRINKS.forEach((drink, index) => {
+    const item = document.createElement('li');
+    item.innerHTML = `<button type="button"><kbd>${index + 1}</kbd> <span></span></button>`;
+    item.querySelector('span')!.textContent = drink;
+    item.querySelector('button')!.addEventListener('click', () => pickDrink(index));
+    drinksCard.querySelector('.drinks')!.append(item);
+  });
+
   const midway = startMidway(app.querySelector('canvas')!, {
     games: registry.all(),
     onPlay: (gameId) => (location.hash = `#/play/${gameId}`),
     onReach: showBooth,
+    onDrinksReach: (cart) => {
+      drinksCard.hidden = cart === undefined;
+      thanks.textContent = '';
+    },
+    onDrink: pickDrink,
   });
   stop = midway.stop;
 }
