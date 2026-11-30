@@ -37,6 +37,7 @@ export const palette = {
   snow: '#eef1ff',
   snowShade: '#c4caf0',
   snowFlake: 'rgba(255, 255, 255, 0.85)',
+  blizzard: 'rgba(225, 230, 255, 0.22)',
   steam: 'rgba(255, 255, 255, 0.7)',
 
   fire: '#ff8a2a',
@@ -99,6 +100,10 @@ export const palette = {
   haoris: ['#1f2266', '#5a2a2e', '#4a2f8e', '#8a1e2a'],
   scarves: [colors.stripeA, colors.stripeB, colors.sakura, colors.jade, colors.accent],
   tabi: '#f4f1ea',
+  /** The snow clearers' happi coats and knitted hats. */
+  happis: ['#1f3c88', '#7a1f2b', '#2a5a4c'],
+  knitHats: [colors.stripeA, colors.jade, colors.accent],
+  bobble: colors.stripeB,
   bunting: [colors.stripeA, colors.accent, colors.jade, colors.sakura, colors.lantern],
   balloons: [colors.stripeA, colors.accent, colors.sakura, colors.jade, colors.lantern],
   fireworks: {
