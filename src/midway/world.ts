@@ -48,7 +48,8 @@ export type PropKind =
   | 'planter'
   | 'balloons'
   | 'bunting-pole'
-  | 'billboard';
+  | 'billboard'
+  | 'brazier';
 
 export interface Prop extends Rect {
   kind: PropKind;
@@ -147,6 +148,9 @@ export function layoutMidway(gameIds: readonly string[]): MidwayMap {
   add('planter', 9, 5);
   add('planter', 14, 5);
   add('balloons', 18, 5);
+  // Braziers keep the crowd warm, and melt the snow round them.
+  add('brazier', 7, 5);
+  add('brazier', 16, 5);
 
   const booths: BoothSlot[] = [];
   for (let index = 0; index < rows * 2; index++) {
@@ -193,6 +197,8 @@ export function layoutMidway(gameIds: readonly string[]): MidwayMap {
   add('cart', 17, side + 4, 1, 1, 1);
   add('cart', 21, side + 4, 1, 1, 2);
   add('bench', 19, side + 5);
+  add('brazier', 5, side + 1);
+  add('brazier', 17, side + 1);
   // Each extra row of booths gets a little more scenery beside it.
   for (let band = 2; band < rows; band++) {
     const y = side + band * ROW_SPACING;
@@ -212,6 +218,8 @@ export function layoutMidway(gameIds: readonly string[]): MidwayMap {
   add('balloons', 22, entrance + 4);
   add('planter', 15, entrance);
   add('planter', 1, height - 2);
+  add('brazier', AVENUE_X - 4, height - 3);
+  add('brazier', AVENUE_X + 5, height - 3);
 
   return {
     width,

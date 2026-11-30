@@ -7,11 +7,15 @@ import {
   drawBooth,
   drawBunting,
   drawCloud,
+  drawDawnLight,
   drawFloaters,
   drawFrontHedge,
   drawField,
   drawGroundLayer,
   drawProp,
+  drawSky,
+  drawSnow,
+  drawSnowfall,
   drawWalker,
   groundBounds,
   HORIZON,
@@ -24,6 +28,7 @@ import {
   type Floater,
   type GroundLayer,
 } from './render';
+import { createFlakes, createSnowfield, roofSnow, updateFlakes, updateSnow } from './snow';
 import {
   boothInReach,
   createVisitors,
@@ -71,6 +76,7 @@ const PLAY_KEYS = new Set(['KeyE', 'Enter', 'Space']);
 const DEVCON_URL =
   'https://tessl.io/devcon?utm_source=carnival&utm_medium=midway-billboard&utm_campaign=tessl-carnival';
 const MIN_QUALITY = 0.5;
+const FLAKES = 160;
 
 /** Where the player stood when they last left the midway, for this page load. */
 let returnTo: Point | undefined;
@@ -107,6 +113,9 @@ export function startMidway(canvas: HTMLCanvasElement, options: MidwayOptions): 
   }));
   const floaters: Floater[] = [];
   const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  // With reduced motion, no snow falls, and the midway opens already snowed in.
+  const snow = createSnowfield(map, calm ? 1 : undefined);
+  const flakes = calm ? [] : createFlakes(FLAKES, Math.random);
   let nextFloater = 2;
   let inReach: BoothSlot | undefined;
   let destination: Point | undefined;
@@ -261,14 +270,12 @@ export function startMidway(canvas: HTMLCanvasElement, options: MidwayOptions): 
   };
 
   const draw = (t: number) => {
-    // The sky, and clouds drifting slowly behind the midway.
+    // The dawn sky, and clouds drifting slowly behind the midway.
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     const horizon = (HORIZON - camera.y) * zoom;
-    const sky = ctx.createLinearGradient(0, horizon - 260 * zoom, 0, horizon);
-    sky.addColorStop(0, palette.skyHigh);
-    sky.addColorStop(1, palette.sky);
-    ctx.fillStyle = sky;
-    ctx.fillRect(0, 0, canvas.clientWidth, Math.max(0, horizon + 2));
+    // The sun rises a little left of centre, and drifts slowly as the camera moves.
+    const sunX = canvas.clientWidth * 0.3 - (camera.x + view.w / 2) * 0.3 * zoom;
+    drawSky(ctx, canvas.clientWidth, horizon, zoom, sunX);
 
     ctx.setTransform(dpr * zoom, 0, 0, dpr * zoom, 0, 0);
     const span = view.w + 200;
@@ -286,7 +293,7 @@ export function startMidway(canvas: HTMLCanvasElement, options: MidwayOptions): 
     const cam = { x: Math.round(camera.x * k) / k, y: Math.round(camera.y * k) / k };
     const visible: Box = { left: cam.x, top: cam.y, right: cam.x + view.w, bottom: cam.y + view.h };
     ctx.setTransform(k, 0, 0, k, -cam.x * k, -cam.y * k);
-    drawField(ctx, visible);
+    drawField(ctx, visible, snow.cover);
     if (ground) {
       const bounds = groundBounds(map);
       if (ground.scale === k) {
@@ -309,6 +316,7 @@ export function startMidway(canvas: HTMLCanvasElement, options: MidwayOptions): 
         );
       }
     }
+    drawSnow(ctx, map, snow);
 
     if (destination && player.path.length > 0) {
       const p = toScreen(Math.floor(destination.x) + 0.5, Math.floor(destination.y) + 0.5);
@@ -363,9 +371,11 @@ export function startMidway(canvas: HTMLCanvasElement, options: MidwayOptions): 
     for (const item of scenery) {
       if (!onScreen(item.box)) continue;
       const { depth, box, booth, prop, name } = item;
+      const thing = booth ?? prop!;
+      const lid = roofSnow(snow, thing.x + thing.w / 2, thing.y + thing.h / 2);
       const paint = booth
-        ? () => drawBooth(ctx, booth, name, t, booth === inReach)
-        : () => drawProp(ctx, prop!, t);
+        ? () => drawBooth(ctx, booth, name, t, booth === inReach, lid)
+        : () => drawProp(ctx, prop!, t, lid);
       drawables.push({ depth, box, draw: () => faded(box, depth, paint) });
     }
     drawables
@@ -373,14 +383,18 @@ export function startMidway(canvas: HTMLCanvasElement, options: MidwayOptions): 
       .sort((a, b) => a.depth - b.depth)
       .forEach((d) => d.draw());
 
-    drawFrontHedge(ctx, map);
+    drawFrontHedge(ctx, map, snow.cover);
     if (onScreen(archBounds(map))) faded(archBounds(map), Infinity, () => drawArch(ctx, map, t));
     drawBunting(ctx, map, t, visible);
     drawFloaters(ctx, floaters);
 
+    // The dawn light over everything, and the snow falling through it.
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    drawDawnLight(ctx, canvas.clientWidth, canvas.clientHeight);
+    drawSnowfall(ctx, flakes, canvas.clientWidth, canvas.clientHeight, t);
+
     // The prompt over the booth in reach, at full resolution.
     if (inReach?.gameId) {
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       const c = toScreen(inReach.x + 1, inReach.y + 1);
       label(
         ctx,
@@ -429,6 +443,8 @@ export function startMidway(canvas: HTMLCanvasElement, options: MidwayOptions): 
     }
 
     updateFloaters(dt);
+    updateSnow(snow, dt);
+    updateFlakes(flakes, dt);
     updateCamera(dt);
     draw(time / 1000);
     frame = requestAnimationFrame(loop);
