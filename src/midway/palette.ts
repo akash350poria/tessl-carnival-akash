@@ -83,5 +83,11 @@ export const palette = {
   tabi: '#f4f1ea',
   bunting: [colors.stripeA, colors.accent, '#2b8ccc', colors.stripeB],
   balloons: [colors.stripeA, colors.accent, '#2b8ccc', colors.water, '#f59ac0'],
-  fireworks: [colors.accent, colors.stripeA, colors.stripeB, colors.water, '#f59ac0', '#c084fc'],
+  fireworks: {
+    festival: [colors.stripeA, colors.accent, '#4cd67a', '#f59ac0', colors.water, '#ff5a8a'],
+    willow: '#ffc85a',
+    tree: '#3fcf6a',
+    star: colors.accent,
+    crackle: '#ffffff',
+  },
 } as const;

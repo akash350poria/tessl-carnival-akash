@@ -32,11 +32,11 @@ import {
 } from './render';
 import {
   createCountdown,
+  createFireworks,
   launchShow,
   secondsLeft,
   updateCountdown,
-  updateSparks,
-  type Spark,
+  updateFireworks,
 } from './fireworks';
 import { createFlakes, createSnowfield, roofSnow, updateFlakes, updateSnow } from './snow';
 import {
@@ -128,7 +128,7 @@ export function startMidway(canvas: HTMLCanvasElement, options: MidwayOptions): 
   const flakes = calm ? [] : createFlakes(FLAKES, Math.random);
   // Every 30 seconds, fireworks. With reduced motion the countdown still runs, but nothing bursts.
   const countdown = createCountdown();
-  const sparks: Spark[] = [];
+  const fireworks = createFireworks();
   let nextFloater = 2;
   let inReach: BoothSlot | undefined;
   let destination: Point | undefined;
@@ -406,7 +406,7 @@ export function startMidway(canvas: HTMLCanvasElement, options: MidwayOptions): 
     drawDawnLight(ctx, canvas.clientWidth, canvas.clientHeight);
     // Fireworks fill the sky down to the horizon, or the top of the view when the sky is out of sight.
     const sky = Math.min(Math.max(horizon, canvas.clientHeight * 0.3), canvas.clientHeight * 0.6);
-    drawFireworks(ctx, sparks, canvas.clientWidth, sky);
+    drawFireworks(ctx, fireworks, canvas.clientWidth, sky);
     drawSnowfall(ctx, flakes, canvas.clientWidth, canvas.clientHeight, t);
     drawCountdown(ctx, secondsLeft(countdown), canvas.clientWidth);
 
@@ -463,8 +463,8 @@ export function startMidway(canvas: HTMLCanvasElement, options: MidwayOptions): 
     updateSnow(snow, dt);
     updateFlakes(flakes, dt);
     const shows = updateCountdown(countdown, dt);
-    if (shows > 0 && !calm) sparks.push(...launchShow(palette.fireworks, Math.random));
-    updateSparks(sparks, dt);
+    if (shows > 0 && !calm) launchShow(fireworks, palette.fireworks, Math.random);
+    updateFireworks(fireworks, dt, palette.fireworks, Math.random);
     updateCamera(dt);
     draw(time / 1000);
     frame = requestAnimationFrame(loop);

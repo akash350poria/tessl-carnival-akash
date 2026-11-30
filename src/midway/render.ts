@@ -1,7 +1,7 @@
 import { canvasFont, theme } from '../carnival';
 import bannerUrl from './aidevcon-banner.png';
 import { palette } from './palette';
-import { sparkGlow, type Spark } from './fireworks';
+import { RISE, shellHeight, sparkColor, sparkGlow, type Fireworks } from './fireworks';
 import type { Flake, Snowfield } from './snow';
 import {
   CART_KINDS,
@@ -2058,21 +2058,36 @@ export function drawSnowfall(
 }
 
 /**
- * Fireworks bursting in the sky, in CSS pixels. `sky` is how far down the view
- * the sky reaches; each spark leaves a short trail behind it as it flies.
+ * Fireworks in the sky, in CSS pixels. `sky` is how far down the view the sky
+ * reaches. Shells climb with a faint tail; each spark leaves a trail behind it
+ * as it flies, longer for kiku and willow shells.
  */
-export function drawFireworks(ctx: Ctx, sparks: readonly Spark[], width: number, sky: number) {
+export function drawFireworks(ctx: Ctx, fireworks: Fireworks, width: number, sky: number) {
   ctx.lineCap = 'round';
+  ctx.lineWidth = 1.5;
+  for (const shell of fireworks.shells) {
+    const height = shellHeight(shell);
+    if (height === undefined) continue;
+    const x = shell.x * width;
+    const y = height * sky;
+    // The tail fades as the shell slows near the top of its climb.
+    ctx.globalAlpha = 0.6 * (1 - shell.age / RISE) + 0.2;
+    ctx.strokeStyle = shell.color;
+    ctx.beginPath();
+    ctx.moveTo(x, y + sky * 0.08);
+    ctx.lineTo(x, y);
+    ctx.stroke();
+  }
   ctx.lineWidth = 2;
-  for (const spark of sparks) {
+  for (const spark of fireworks.sparks) {
     const glow = sparkGlow(spark);
     if (glow === 0) continue;
     const x = spark.x * width + spark.dx * sky;
     const y = (spark.y + spark.dy) * sky;
     ctx.globalAlpha = glow;
-    ctx.strokeStyle = spark.color;
+    ctx.strokeStyle = sparkColor(spark);
     ctx.beginPath();
-    ctx.moveTo(x - spark.vx * sky * 0.08, y - spark.vy * sky * 0.08);
+    ctx.moveTo(x - spark.vx * sky * spark.trail, y - spark.vy * sky * spark.trail);
     ctx.lineTo(x, y);
     ctx.stroke();
   }
