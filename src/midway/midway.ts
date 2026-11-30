@@ -4,6 +4,7 @@ import {
   BOOTH_SIGN_HEIGHT,
   boothBounds,
   drawArch,
+  drawBlizzard,
   drawBooth,
   drawBunting,
   drawCloud,
@@ -14,7 +15,10 @@ import {
   drawField,
   drawFireworks,
   drawGroundLayer,
+  drawPlough,
   drawProp,
+  drawPuff,
+  drawShoveller,
   drawSky,
   drawSnow,
   drawSnowfall,
@@ -25,6 +29,7 @@ import {
   setCalmLanterns,
   PLAYER_LOOK,
   propBounds,
+  shovellerLook,
   visitorLook,
   type Box,
   type Cloud,
@@ -39,7 +44,23 @@ import {
   updateCountdown,
   updateFireworks,
 } from './fireworks';
-import { createFlakes, createSnowfield, roofSnow, updateFlakes, updateSnow } from './snow';
+import { createPlough, createShovellers, updatePlough, updateShoveller } from './clearers';
+import {
+  blizzardStrength,
+  createFlakes,
+  createSnowfield,
+  createWeather,
+  flakeCount,
+  gust,
+  MAX_FLAKES,
+  roofSnow,
+  snowRate,
+  updateFlakes,
+  updatePuffs,
+  updateSnow,
+  updateWeather,
+  type Puff,
+} from './snow';
 import {
   boothInReach,
   createVisitors,
@@ -97,7 +118,13 @@ const CUP_SECONDS = 6;
 const DEVCON_URL =
   'https://tessl.io/devcon?utm_source=carnival&utm_medium=midway-billboard&utm_campaign=tessl-carnival';
 const MIN_QUALITY = 0.5;
-const FLAKES = 160;
+/** The breeze the flakes drift on between gusts, as a share of the view's width per second. */
+const BREEZE = 0.01;
+/** How much harder the wind blows at the height of a blizzard. */
+const BLIZZARD_WIND = 0.08;
+/** How much faster the flakes fall at the height of a blizzard. */
+const BLIZZARD_PACE = 0.6;
+const SHOVELLERS = 3;
 
 /** Where the player stood when they last left the midway, for this page load. */
 let returnTo: Point | undefined;
@@ -138,7 +165,14 @@ export function startMidway(canvas: HTMLCanvasElement, options: MidwayOptions): 
   setCalmLanterns(calm);
   // With reduced motion, no snow falls, and the midway opens already snowed in.
   const snow = createSnowfield(map, calm ? 1 : undefined);
-  const flakes = calm ? [] : createFlakes(FLAKES, Math.random);
+  const flakes = calm ? [] : createFlakes(MAX_FLAKES, Math.random);
+  // Now and then a blizzard blows through, and gusts push the flakes sideways.
+  const weather = createWeather(Math.random);
+  let strength = 0;
+  // Shovellers and a snowplough keep the paths clear. With reduced motion they stand still.
+  const shovellers = createShovellers(map, SHOVELLERS, Math.random);
+  const plough = createPlough(map);
+  const puffs: Puff[] = [];
   // Every 30 seconds, fireworks. With reduced motion the countdown still runs, but nothing bursts.
   const countdown = createCountdown();
   const fireworks = createFireworks();
@@ -393,6 +427,21 @@ export function startMidway(canvas: HTMLCanvasElement, options: MidwayOptions): 
         box: walkerBox(v),
         draw: () => drawWalker(ctx, v, visitorLook(v.look)),
       })),
+      ...shovellers.map((s) => ({
+        depth: s.x + s.y,
+        box: walkerBox(s),
+        draw: () => drawShoveller(ctx, s, shovellerLook(s.look), calm),
+      })),
+      {
+        depth: plough.x + plough.y,
+        box: walkerBox(plough),
+        draw: () => drawPlough(ctx, plough, t),
+      },
+      ...puffs.map((p) => ({
+        depth: p.x + p.y,
+        box: walkerBox(p),
+        draw: () => drawPuff(ctx, p),
+      })),
       {
         depth: playerDepth,
         box: walkerBox(player),
@@ -426,7 +475,8 @@ export function startMidway(canvas: HTMLCanvasElement, options: MidwayOptions): 
     // Fireworks fill the sky down to the horizon, or the top of the view when the sky is out of sight.
     const sky = Math.min(Math.max(horizon, canvas.clientHeight * 0.3), canvas.clientHeight * 0.6);
     drawFireworks(ctx, fireworks, canvas.clientWidth, sky);
-    drawSnowfall(ctx, flakes, canvas.clientWidth, canvas.clientHeight, t);
+    drawBlizzard(ctx, canvas.clientWidth, canvas.clientHeight, strength);
+    drawSnowfall(ctx, flakes, canvas.clientWidth, canvas.clientHeight, t, flakeCount(strength));
     drawCountdown(ctx, secondsLeft(countdown), canvas.clientWidth);
 
     // The prompt over the booth in reach, at full resolution.
@@ -486,8 +536,17 @@ export function startMidway(canvas: HTMLCanvasElement, options: MidwayOptions): 
     cupLeft = Math.max(0, cupLeft - dt);
 
     updateFloaters(dt);
-    updateSnow(snow, dt);
-    updateFlakes(flakes, dt);
+    if (!calm) {
+      updateWeather(weather, dt, Math.random);
+      strength = blizzardStrength(weather);
+      for (const shoveller of shovellers)
+        updateShoveller(map, shoveller, snow, puffs, dt, Math.random, player, strolls);
+      updatePlough(map, plough, snow, puffs, dt, Math.random, player);
+      updatePuffs(puffs, dt);
+    }
+    updateSnow(snow, dt, snowRate(strength));
+    const wind = BREEZE + gust(time / 1000) + BLIZZARD_WIND * strength;
+    updateFlakes(flakes, dt, wind, 1 + BLIZZARD_PACE * strength);
     const shows = updateCountdown(countdown, dt);
     if (shows > 0 && !calm) launchShow(fireworks, palette.fireworks, Math.random);
     updateFireworks(fireworks, dt, palette.fireworks, Math.random);

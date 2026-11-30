@@ -3,7 +3,8 @@ import bannerUrl from './aidevcon-banner.png';
 import { palette } from './palette';
 import { RISE, shellHeight, sparkColor, sparkGlow, type Fireworks } from './fireworks';
 import { isChristmasString, lanternFlicker } from './lanterns';
-import type { Flake, Snowfield } from './snow';
+import { SHOVEL_STROKE, type Plough, type Shoveller } from './clearers';
+import { PUFF_LIFE, type Flake, type Puff, type Snowfield } from './snow';
 import {
   CART_KINDS,
   toScreen,
@@ -2404,6 +2405,134 @@ export function drawWalker(
   if (cup) steamingCup(ctx, p.x + dir * (5.2 + swing), p.y - 7.2, t, cup.still);
 }
 
+// ── Snow clearers ─────────────────────────────────────────────────────────
+
+/** What a snow clearer wears: a happi coat over their kimono, a scarf and a knitted hat. */
+export function shovellerLook(n: number): Look {
+  return {
+    skin: palette.skins[(n * 2 + 3) % palette.skins.length],
+    hair: palette.hairs[(n + 1) % palette.hairs.length],
+    kimono: palette.kimonos[(n + 2) % palette.kimonos.length],
+    obi: palette.obis[(n + 3) % palette.obis.length],
+    scarf: palette.scarves[(n * 2) % palette.scarves.length],
+    haori: palette.happis[n % palette.happis.length],
+  };
+}
+
+/**
+ * A shoveller in a knitted hat with a snow shovel. While they work the shovel
+ * digs and lifts with each swing; with `still`, it rests on the ground.
+ */
+export function drawShoveller(ctx: Ctx, shoveller: Shoveller, look: Look, still: boolean) {
+  drawWalker(ctx, shoveller, look);
+  const p = toScreen(shoveller.x, shoveller.y);
+  const dir = shoveller.flipped ? -1 : 1;
+  // The knitted hat, with a bobble on top.
+  const hat = palette.knitHats[shoveller.look % palette.knitHats.length];
+  ctx.fillStyle = hat;
+  ctx.beginPath();
+  ctx.arc(p.x, p.y - 22, 4.4, Math.PI, Math.PI * 2);
+  ctx.fill();
+  ctx.fillRect(p.x - 4.4, p.y - 22.5, 8.8, 1.6);
+  oval(ctx, p.x, p.y - 27, 1.6, 1.6, palette.bobble);
+  // The shovel, from the hands down to the blade.
+  const working = shoveller.work > 0 && !shoveller.walking;
+  const swing = working && !still ? 1 - shoveller.stroke / SHOVEL_STROKE : 0;
+  const lift = working ? Math.max(0, Math.sin(swing * Math.PI)) * 7 : 3;
+  const hand: Pt = [p.x + dir * 5, p.y - 9];
+  const blade: Pt = [p.x + dir * 9, p.y - 1 - lift];
+  stroke(ctx, [hand, blade], palette.wood, 1.2);
+  poly(
+    ctx,
+    [
+      [blade[0] - 2.2, blade[1] - 0.6],
+      [blade[0] + 2.2, blade[1] - 0.6],
+      [blade[0] + 2.6, blade[1] + 1.8],
+      [blade[0] - 2.6, blade[1] + 1.8],
+    ],
+    palette.metal,
+  );
+  if (lift > 2) oval(ctx, blade[0], blade[1] - 0.6, 2, 1, palette.snow);
+}
+
+/**
+ * The little snowplough: an orange machine with a cab, a blade on the front
+ * and a lantern on top.
+ */
+export function drawPlough(ctx: Ctx, plough: Plough, t: number) {
+  const next = plough.path[0];
+  const dx = next ? next.x - plough.x : 1;
+  const dy = next ? next.y - plough.y : 0;
+  // It drives along the paths, so its blade faces the nearest tile direction.
+  const [hx, hy] = Math.abs(dx) >= Math.abs(dy) ? [Math.sign(dx) || 1, 0] : [0, Math.sign(dy)];
+  const { x, y } = plough;
+  const [sx, sy] = at(x, y);
+  oval(ctx, sx + 2, sy + 1, 14, 6, palette.shadow);
+  const bladeBox = () => {
+    const bx = hx !== 0 ? x + hx * 0.5 - (hx > 0 ? 0 : 0.12) : x - 0.5;
+    const by = hy !== 0 ? y + hy * 0.5 - (hy > 0 ? 0 : 0.12) : y - 0.5;
+    const bw = hx !== 0 ? 0.12 : 1;
+    const bd = hy !== 0 ? 0.12 : 1;
+    box(ctx, bx, by, bw, bd, 0, 7, palette.metal, palette.metalShade, palette.metalShade);
+  };
+  // Heading away from the viewer, the blade is behind the body.
+  const bladeBehind = hx < 0 || hy < 0;
+  if (bladeBehind) bladeBox();
+  box(ctx, x - 0.38, y - 0.38, 0.76, 0.76, 0, 4, palette.iron, palette.iron, palette.ironLight);
+  box(
+    ctx,
+    x - 0.34,
+    y - 0.34,
+    0.68,
+    0.68,
+    4,
+    8,
+    palette.orange,
+    palette.orange,
+    palette.orangeShade,
+  );
+  // The cab, set back from the blade.
+  const cx = x - hx * 0.12 - 0.2;
+  const cy = y - hy * 0.12 - 0.2;
+  box(ctx, cx, cy, 0.4, 0.4, 12, 9, palette.orange, palette.glass, palette.glassShade);
+  box(
+    ctx,
+    cx - 0.04,
+    cy - 0.04,
+    0.48,
+    0.48,
+    21,
+    1.5,
+    palette.orangeShade,
+    palette.ink,
+    palette.ink,
+  );
+  if (!bladeBehind) bladeBox();
+  // The lantern on its roof.
+  const [lx, ly] = at(cx + 0.2, cy + 0.2, 23);
+  stroke(
+    ctx,
+    [
+      [lx, ly],
+      [lx, ly - 3],
+    ],
+    palette.lanternCap,
+    0.8,
+  );
+  const light = lanternFlicker(t, plough.route.length, calm);
+  lanternHalo(ctx, lx, ly - 6, 0.8, light);
+  oval(ctx, lx, ly - 6, 2.4, 3, palette.lantern);
+  oval(ctx, lx - 0.4, ly - 6, 1.2, 2, palette.lanternLit);
+}
+
+/** Puffs of snow thrown off a shovel or a plough's blade, fading as they settle. */
+export function drawPuff(ctx: Ctx, puff: Puff) {
+  const [x, y] = at(puff.x, puff.y, puff.z);
+  ctx.globalAlpha = Math.max(0, 1 - puff.age / PUFF_LIFE);
+  oval(ctx, x, y, 1.8, 1.4, palette.snow);
+  ctx.globalAlpha = 1;
+}
+
 // ── The gate ──────────────────────────────────────────────────────────────
 
 const ARCH_HEIGHT = 58;
@@ -2542,18 +2671,23 @@ export function drawDawnLight(ctx: Ctx, width: number, height: number) {
   ctx.fillRect(0, 0, width, height);
 }
 
-/** Snowflakes falling across the view, in CSS pixels. Each size is one fill. */
+/**
+ * The first `count` snowflakes falling across the view, in CSS pixels. Each
+ * size is one fill.
+ */
 export function drawSnowfall(
   ctx: Ctx,
   flakes: readonly Flake[],
   width: number,
   height: number,
   t: number,
+  count = flakes.length,
 ) {
   ctx.fillStyle = palette.snowFlake;
-  for (const size of [1, 2]) {
+  for (const size of [1, 2, 3]) {
     ctx.beginPath();
-    for (const flake of flakes) {
+    for (let i = 0; i < count && i < flakes.length; i++) {
+      const flake = flakes[i];
       if (flake.size !== size) continue;
       const x = flake.x * width + Math.sin(t * 1.3 + flake.phase) * 6;
       const y = flake.y * height;
@@ -2562,6 +2696,15 @@ export function drawSnowfall(
     }
     ctx.fill();
   }
+}
+
+/** A white haze over the view while a blizzard blows, `strength` from 0 to 1. */
+export function drawBlizzard(ctx: Ctx, width: number, height: number, strength: number) {
+  if (strength <= 0) return;
+  ctx.globalAlpha = strength;
+  ctx.fillStyle = palette.blizzard;
+  ctx.fillRect(0, 0, width, height);
+  ctx.globalAlpha = 1;
 }
 
 /**
