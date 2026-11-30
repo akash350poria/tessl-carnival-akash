@@ -1,6 +1,7 @@
 import { canvasFont, theme } from '../carnival';
 import bannerUrl from './aidevcon-banner.png';
 import { palette } from './palette';
+import type { Flake, Snowfield } from './snow';
 import {
   CART_KINDS,
   toScreen,
@@ -254,12 +255,26 @@ export function groundBounds(map: MidwayMap): Box {
   };
 }
 
-/** The open field round the midway, filling the view from the horizon down. */
-export function drawField(ctx: Ctx, view: Box) {
+/**
+ * The open field round the midway, filling the view from the horizon down,
+ * under `cover` of snow (0 to 1) and the morning mist.
+ */
+export function drawField(ctx: Ctx, view: Box, cover = 0) {
+  const width = view.right - view.left;
+  const height = Math.max(0, view.bottom - HORIZON);
   ctx.fillStyle = palette.haze;
-  ctx.fillRect(view.left, HORIZON, view.right - view.left, 6);
+  ctx.fillRect(view.left, HORIZON, width, 6);
   ctx.fillStyle = palette.grass;
-  ctx.fillRect(view.left, HORIZON + 6, view.right - view.left, Math.max(0, view.bottom - HORIZON));
+  ctx.fillRect(view.left, HORIZON + 6, width, height);
+  ctx.globalAlpha = Math.min(1, cover) * 0.92;
+  ctx.fillStyle = palette.snow;
+  ctx.fillRect(view.left, HORIZON + 6, width, height);
+  ctx.globalAlpha = 1;
+  const mist = ctx.createLinearGradient(0, HORIZON - 4, 0, HORIZON + 70);
+  mist.addColorStop(0, palette.mist);
+  mist.addColorStop(1, palette.mistClear);
+  ctx.fillStyle = mist;
+  ctx.fillRect(view.left, HORIZON - 4, width, 74);
 }
 
 /**
@@ -336,6 +351,10 @@ function tree(ctx: Ctx, x: number, y: number) {
   oval(ctx, px, py - 20, 11, 11, palette.hedgeDark);
   oval(ctx, px - 2, py - 22, 9, 9, palette.hedge);
   oval(ctx, px - 4, py - 25, 4, 4, palette.hedgeLight);
+  // Frost on the branches.
+  oval(ctx, px - 2, py - 29, 7, 3, palette.snow);
+  oval(ctx, px + 5, py - 22, 4, 2, palette.snowShade);
+  oval(ctx, px - 8, py - 19, 3.5, 1.8, palette.snowShade);
 }
 
 function hedge(ctx: Ctx, area: Rect) {
@@ -353,12 +372,66 @@ function hedge(ctx: Ctx, area: Rect) {
   );
 }
 
-/** The hedge's front two sides, which can stand in front of anything. */
-export function drawFrontHedge(ctx: Ctx, map: MidwayMap) {
+/** Snow along the top of a stretch of hedge. */
+function hedgeSnow(ctx: Ctx, area: Rect, cover: number) {
+  if (cover <= 0) return;
+  ctx.globalAlpha = Math.min(1, cover);
+  poly(
+    ctx,
+    rectPoints(
+      { x: area.x + 0.2, y: area.y + 0.2, w: area.w - 0.4, h: area.h - 0.4 },
+      9 + cover * 2,
+    ),
+    palette.snow,
+  );
+  ctx.globalAlpha = 1;
+}
+
+/** The hedge's front two sides, which can stand in front of anything, with `cover` of snow on top. */
+export function drawFrontHedge(ctx: Ctx, map: MidwayMap, cover = 0) {
   const h = map.height - 1;
-  hedge(ctx, { x: map.width - 1, y: 1, w: 1, h: map.height - 1 });
-  hedge(ctx, { x: 1, y: h, w: map.avenueX - 1, h: 1 });
-  hedge(ctx, { x: map.avenueX + 2, y: h, w: map.width - map.avenueX - 3, h: 1 });
+  const sides: Rect[] = [
+    { x: map.width - 1, y: 1, w: 1, h: map.height - 1 },
+    { x: 1, y: h, w: map.avenueX - 1, h: 1 },
+    { x: map.avenueX + 2, y: h, w: map.width - map.avenueX - 3, h: 1 },
+  ];
+  for (const side of sides) {
+    hedge(ctx, side);
+    hedgeSnow(ctx, side, cover);
+  }
+}
+
+/** How many shades of depth the snow on the ground is drawn in. */
+const SNOW_STEPS = 8;
+
+/**
+ * The snow lying on the ground inside the hedge, and on the hedge's back two
+ * sides. Tiles of about the same depth are filled together, so the whole
+ * covering takes a handful of fills.
+ */
+export function drawSnow(ctx: Ctx, map: MidwayMap, field: Snowfield) {
+  ctx.fillStyle = palette.snow;
+  for (let step = 1; step <= SNOW_STEPS; step++) {
+    ctx.beginPath();
+    let any = false;
+    for (let y = 1; y < map.height - 1; y++) {
+      for (let x = 1; x < map.width - 1; x++) {
+        const depth = field.depth[y * map.width + x];
+        if (Math.round(depth * SNOW_STEPS) !== step) continue;
+        const points = rectPoints({ x, y, w: 1, h: 1 });
+        ctx.moveTo(points[0][0], points[0][1]);
+        for (let i = 1; i < 4; i++) ctx.lineTo(points[i][0], points[i][1]);
+        ctx.closePath();
+        any = true;
+      }
+    }
+    if (!any) continue;
+    ctx.globalAlpha = (step / SNOW_STEPS) * 0.92;
+    ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+  hedgeSnow(ctx, { x: 0, y: 0, w: map.width, h: 1 }, field.cover);
+  hedgeSnow(ctx, { x: 0, y: 1, w: 1, h: map.height - 1 }, field.cover);
 }
 
 // ── Round things: tents, the big top, the carousel ────────────────────────
@@ -389,6 +462,30 @@ const BLUE: Stripes = {
   bShade: palette.creamShade,
 };
 const TENT_COLORS = [GOLD, BLUE, BLUE, RED] as const;
+const SNOW: Stripes = {
+  a: palette.snow,
+  aShade: palette.snowShade,
+  b: palette.snow,
+  bShade: palette.snowShade,
+};
+
+/** A flat layer of snow, `amount` (0 to 1) deep, on top of a box's lid at height `z`. */
+function snowLid(ctx: Ctx, x: number, y: number, w: number, d: number, z: number, amount: number) {
+  if (amount <= 0.02) return;
+  const inset = 0.04;
+  box(
+    ctx,
+    x + inset,
+    y + inset,
+    w - inset * 2,
+    d - inset * 2,
+    z,
+    amount * 3,
+    palette.snow,
+    palette.snowShade,
+    palette.snowShade,
+  );
+}
 
 function rimPoint(c: Pt, r: number, angle: number, z: number): Pt {
   return [c[0] + Math.cos(angle) * r * ISO_RX, c[1] + Math.sin(angle) * r * ISO_RY - z];
@@ -500,6 +597,7 @@ function roundTent(
   colors: Stripes,
   t: number,
   flagColor: string = palette.gold,
+  snow = 0,
 ) {
   const c = at(cx, cy);
   oval(ctx, c[0] + 8, c[1] + 4, r * ISO_RX * 1.15, r * ISO_RY * 1.15, palette.shadow);
@@ -519,6 +617,11 @@ function roundTent(
 
   scallopRing(ctx, c, r * 1.02, wall, 10, 3, [colors.a, colors.b]);
   dome(ctx, c, r * 1.12, wall, roof, colors);
+  if (snow > 0.02) {
+    // Snow settles from the top of the roof down.
+    const share = 0.25 + snow * 0.45;
+    dome(ctx, c, r * 1.12 * share, wall + roof * (1 - share), roof * share, SNOW);
+  }
   scallopRing(ctx, c, r * 1.12, wall, 12, 4, [colors.a, colors.b]);
   ringFlags(ctx, c, r * 1.05, wall + 2, t);
   const apex = c[1] - wall - roof;
@@ -526,10 +629,10 @@ function roundTent(
   flag(ctx, c[0], apex - 2, t, flagColor);
 }
 
-function bigTop(ctx: Ctx, prop: Prop, t: number) {
+function bigTop(ctx: Ctx, prop: Prop, t: number, snow: number) {
   const cx = prop.x + prop.w / 2;
   const cy = prop.y + prop.h / 2;
-  roundTent(ctx, cx, cy, 1.9, 38, 46, RED, t, palette.red);
+  roundTent(ctx, cx, cy, 1.9, 38, 46, RED, t, palette.red, snow);
   const c = at(cx, cy);
   // A second ring of bunting, and gold lights round the wall.
   ringFlags(ctx, c, 1.5, 38 + 22, t, 12);
@@ -540,7 +643,7 @@ function bigTop(ctx: Ctx, prop: Prop, t: number) {
   }
 }
 
-function carousel(ctx: Ctx, prop: Prop, t: number) {
+function carousel(ctx: Ctx, prop: Prop, t: number, snow: number) {
   const cx = prop.x + prop.w / 2;
   const cy = prop.y + prop.h / 2;
   const c = at(cx, cy);
@@ -636,6 +739,10 @@ function carousel(ctx: Ctx, prop: Prop, t: number) {
   horses.filter((h) => Math.sin(h.angle) >= 0).forEach(drawHorse);
 
   dome(ctx, c, r * 1.15, roofZ, 26, RED, turn);
+  if (snow > 0.02) {
+    const share = 0.25 + snow * 0.45;
+    dome(ctx, c, r * 1.15 * share, roofZ + 26 * (1 - share), 26 * share, SNOW);
+  }
   scallopRing(ctx, c, r * 1.15, roofZ, 14, 4, [palette.red, palette.cream]);
   ringFlags(ctx, c, r * 1.05, roofZ - 6, t, 16);
   knob(ctx, c[0], c[1] - roofZ - 26);
@@ -645,7 +752,7 @@ function carousel(ctx: Ctx, prop: Prop, t: number) {
 // ── Square things ─────────────────────────────────────────────────────────
 
 /** A tent with a ridged roof running along the x axis. */
-function peakedTent(ctx: Ctx, prop: Prop, t: number) {
+function peakedTent(ctx: Ctx, prop: Prop, t: number, snow: number) {
   const colors = prop.variant % 2 === 0 ? BLUE : RED;
   const x0 = prop.x + 0.2;
   const x1 = prop.x + prop.w - 0.2;
@@ -720,6 +827,23 @@ function peakedTent(ctx: Ctx, prop: Prop, t: number) {
     ],
     colors.aShade,
   );
+  if (snow > 0.02) {
+    // Snow from the ridge partway down the front of the roof.
+    const share = 0.2 + snow * 0.6;
+    const yl = lerp(ym, y1 + eave, share);
+    const zl = lerp(wall + roof, wall - 3, share);
+    poly(
+      ctx,
+      [
+        at(x0 - 0.1, ym, wall + roof),
+        at(x1 + 0.1, ym, wall + roof),
+        at(x1 + 0.1, yl, zl),
+        at(x0 - 0.1, yl, zl),
+      ],
+      palette.snow,
+    );
+    stroke(ctx, [at(x0 - 0.1, yl, zl), at(x1 + 0.1, yl, zl)], palette.snowShade, 1.2);
+  }
   scallops(ctx, { x: x0 - 0.1, y: y1 + eave }, { x: x1 + 0.1, y: y1 + eave }, wall - 3, 12, 3, [
     colors.a,
     colors.b,
@@ -739,7 +863,7 @@ function wheel(ctx: Ctx, x: number, y: number, r: number) {
   oval(ctx, x, y, r * 0.25, r * 0.25, palette.woodDark);
 }
 
-function wagon(ctx: Ctx, prop: Prop) {
+function wagon(ctx: Ctx, prop: Prop, snow: number) {
   const body =
     prop.variant % 2 === 0
       ? { top: palette.red, left: palette.red, right: palette.redShade }
@@ -777,6 +901,7 @@ function wagon(ctx: Ctx, prop: Prop) {
     palette.goldShade,
     palette.goldShade,
   );
+  snowLid(ctx, x - 0.05, y - 0.05, w + 0.1, d + 0.1, 34, snow);
   // A gold crest on the side, and the wheels.
   const crest = at(x + w / 2, y + d, 33);
   oval(ctx, crest[0], crest[1] - 2, 7, 4, palette.gold);
@@ -803,46 +928,97 @@ function person(
     ctx.ellipse(x, y, 8, 3.5, 0, 0, Math.PI * 2);
     ctx.stroke();
   }
+  // Tabi socks peeping out under the hem, stepping as they walk.
   stroke(
     ctx,
     [
-      [x - 1.6, y - 8],
+      [x - 1.6 + swing * 1.2, y - 3],
       [x - 1.6 + swing * 1.6, y - 1],
     ],
-    look.pants,
-    2.6,
+    palette.tabi,
+    2.2,
   );
   stroke(
     ctx,
     [
-      [x + 1.6, y - 8],
+      [x + 1.6 - swing * 1.2, y - 3],
       [x + 1.6 - swing * 1.6, y - 1],
     ],
-    look.pants,
-    2.6,
+    palette.tabi,
+    2.2,
   );
-  ctx.fillStyle = look.shirt;
-  ctx.beginPath();
-  ctx.roundRect(x - 4, y - 16.5, 8, 9.5, 3);
-  ctx.fill();
+  // The kimono, flaring a little to the hem.
+  poly(
+    ctx,
+    [
+      [x - 4, y - 16.5],
+      [x + 4, y - 16.5],
+      [x + 4.6, y - 2.5],
+      [x - 4.6, y - 2.5],
+    ],
+    look.kimono,
+  );
+  if (!options.back) {
+    // The collar crossing over, left over right.
+    stroke(
+      ctx,
+      [
+        [x - 2.2, y - 16.5],
+        [x + 0.8, y - 11],
+      ],
+      palette.cream,
+      0.9,
+    );
+  }
+  oval(ctx, x, y - 10, 4.2, 1.6, look.obi);
+  ctx.fillStyle = look.obi;
+  ctx.fillRect(x - 4.1, y - 11.4, 8.2, 2.6);
+  if (look.haori) {
+    // A haori jacket over the top, open down the front.
+    const open = options.back ? 0 : 1.3;
+    poly(
+      ctx,
+      [
+        [x - 4.4, y - 16.8],
+        [x - open, y - 16.8],
+        [x - open, y - 7],
+        [x - 4.9, y - 7],
+      ],
+      look.haori,
+    );
+    poly(
+      ctx,
+      [
+        [x + open, y - 16.8],
+        [x + 4.4, y - 16.8],
+        [x + 4.9, y - 7],
+        [x + open, y - 7],
+      ],
+      look.haori,
+    );
+  }
+  // Wide sleeves, with the hands just showing.
+  const sleeve = look.haori ?? look.kimono;
   stroke(
     ctx,
     [
       [x - 4, y - 15],
-      [x - 5 - swing, y - 9],
+      [x - 5 - swing, y - 9.5],
     ],
-    look.skin,
-    2,
+    sleeve,
+    3.2,
   );
   stroke(
     ctx,
     [
       [x + 4, y - 15],
-      [x + 5 + swing, y - 9],
+      [x + 5 + swing, y - 9.5],
     ],
-    look.skin,
-    2,
+    sleeve,
+    3.2,
   );
+  oval(ctx, x - 5.2 - swing, y - 8.2, 1, 1, look.skin);
+  oval(ctx, x + 5.2 + swing, y - 8.2, 1, 1, look.skin);
   oval(ctx, x, y - 20.5, 4, 4, look.skin);
   ctx.fillStyle = look.hair;
   ctx.beginPath();
@@ -853,6 +1029,21 @@ function person(
     oval(ctx, x - 1.5 + dir, y - 20.3, 0.6, 0.7, palette.ink);
     oval(ctx, x + 1.5 + dir, y - 20.3, 0.6, 0.7, palette.ink);
   }
+  // A winter scarf, its end hanging down one side.
+  ctx.fillStyle = look.scarf;
+  ctx.beginPath();
+  ctx.roundRect(x - 3.6, y - 18, 7.2, 2.4, 1.2);
+  ctx.fill();
+  poly(
+    ctx,
+    [
+      [x + dir * 1.2, y - 16.5],
+      [x + dir * 3.2, y - 16.5],
+      [x + dir * 3.6 + swing * 0.5, y - 11.5],
+      [x + dir * 1.8 + swing * 0.5, y - 11.5],
+    ],
+    look.scarf,
+  );
   if (look.cap) {
     ctx.fillStyle = look.cap;
     ctx.beginPath();
@@ -893,7 +1084,7 @@ function cart(ctx: Ctx, prop: Prop, t: number) {
   const look = visitorLook(prop.x + prop.y);
   // The vendor stands behind the cart.
   const vendor = at(prop.x + 0.5, prop.y + 0.12);
-  person(ctx, vendor[0], vendor[1], { ...look, shirt: palette.cream, cap: palette.red });
+  person(ctx, vendor[0], vendor[1], { ...look, haori: palette.cream, cap: palette.red });
   poly(ctx, rectPoints({ x: x + 0.15, y: y + 0.15, w, h: d }), palette.shadow);
 
   const body =
@@ -1005,7 +1196,7 @@ function cart(ctx: Ctx, prop: Prop, t: number) {
   );
 }
 
-function ticketBooth(ctx: Ctx, prop: Prop) {
+function ticketBooth(ctx: Ctx, prop: Prop, snow: number) {
   const x = prop.x + 0.15;
   const y = prop.y + 0.15;
   poly(ctx, rectPoints({ x: x + 0.2, y: y + 0.2, w: 0.7, h: 0.7 }), palette.shadow);
@@ -1030,21 +1221,23 @@ function ticketBooth(ctx: Ctx, prop: Prop) {
     );
   }
   box(ctx, x - 0.05, y - 0.05, 0.8, 0.8, 26, 3, palette.blue, palette.blueShade, palette.blueShade);
+  snowLid(ctx, x - 0.05, y - 0.05, 0.8, 0.8, 29, snow);
   onPlane(ctx, at(x + 0.35, y + 0.35, 38), () =>
     signBoard(ctx, 'TICKETS', 28, 9, { board: palette.gold, edge: palette.red, text: palette.red }),
   );
 }
 
-function bench(ctx: Ctx, prop: Prop) {
+function bench(ctx: Ctx, prop: Prop, snow: number) {
   const x = prop.x + 0.12;
   const y = prop.y + 0.4;
   for (const lx of [x + 0.08, x + 0.68])
     box(ctx, lx, y + 0.05, 0.05, 0.2, 0, 6, palette.woodDark, palette.woodDark, palette.woodDark);
   box(ctx, x, y, 0.76, 0.26, 6, 2, palette.woodLight, palette.wood, palette.woodDark);
+  snowLid(ctx, x, y + 0.04, 0.76, 0.22, 8, snow);
   box(ctx, x, y - 0.02, 0.76, 0.06, 8, 7, palette.woodLight, palette.wood, palette.woodDark);
 }
 
-function planter(ctx: Ctx, prop: Prop) {
+function planter(ctx: Ctx, prop: Prop, snow: number) {
   const c = at(prop.x + 0.5, prop.y + 0.5);
   oval(ctx, c[0] + 3, c[1] + 1, 10, 4, palette.shadow);
   box(
@@ -1062,6 +1255,12 @@ function planter(ctx: Ctx, prop: Prop) {
   oval(ctx, c[0] - 3, c[1] - 13, 5, 5, palette.hedge);
   oval(ctx, c[0] + 3, c[1] - 13, 5, 5, palette.hedgeDark);
   oval(ctx, c[0], c[1] - 17, 5, 5, palette.hedgeLight);
+  if (snow > 0.02) {
+    ctx.globalAlpha = Math.min(1, snow * 1.5);
+    oval(ctx, c[0], c[1] - 20.5, 4.5, 2 + snow, palette.snow);
+    oval(ctx, c[0] - 4, c[1] - 16.5, 3, 1.2 + snow * 0.6, palette.snow);
+    ctx.globalAlpha = 1;
+  }
 }
 
 function balloons(ctx: Ctx, prop: Prop, t: number) {
@@ -1103,6 +1302,109 @@ function balloons(ctx: Ctx, prop: Prop, t: number) {
     );
   }
 }
+
+/** An iron brazier on three legs, its fire warming the ground round it. */
+function brazier(ctx: Ctx, prop: Prop, t: number) {
+  const [cx, cy] = at(prop.x + 0.5, prop.y + 0.5);
+  const flicker = 1 + Math.sin(t * 7 + prop.x) * 0.04 + Math.sin(t * 13 + prop.y) * 0.03;
+  oval(ctx, cx, cy, ISO_RX * 2 * flicker, ISO_RY * 2 * flicker, palette.warmth);
+  oval(ctx, cx, cy, ISO_RX * flicker, ISO_RY * flicker, palette.warmthCore);
+  oval(ctx, cx + 3, cy + 1, 7, 2.5, palette.shadow);
+  const bowl = cy - 14;
+  for (const [fx, fy] of [
+    [cx - 6, cy],
+    [cx + 6, cy],
+    [cx + 1, cy + 3],
+  ] as const)
+    stroke(
+      ctx,
+      [
+        [fx, fy],
+        [cx + (fx - cx) * 0.4, bowl + 2],
+      ],
+      palette.iron,
+      1.6,
+    );
+  ctx.fillStyle = palette.iron;
+  ctx.beginPath();
+  ctx.ellipse(cx, bowl, 8, 6, 0, 0, Math.PI);
+  ctx.fill();
+  oval(ctx, cx, bowl, 8, 3, palette.ironLight);
+  oval(ctx, cx, bowl, 6.5, 2.2, palette.ember);
+
+  // Three tongues of flame, each flickering on its own.
+  for (let i = 0; i < 3; i++) {
+    const fx = cx - 4 + i * 4;
+    const h = (i === 1 ? 14 : 10) + Math.sin(t * 9 + i * 2.1 + prop.x) * 2.5;
+    const sway = Math.sin(t * 6 + i * 1.7) * 1.5;
+    for (const [width, height, color] of [
+      [3.2, h, palette.fire],
+      [1.8, h * 0.6, palette.fireCore],
+    ] as const) {
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      ctx.moveTo(fx - width, bowl);
+      ctx.quadraticCurveTo(fx - width, bowl - height * 0.6, fx + sway, bowl - height);
+      ctx.quadraticCurveTo(fx + width, bowl - height * 0.6, fx + width, bowl);
+      ctx.closePath();
+      ctx.fill();
+    }
+  }
+  oval(ctx, cx, bowl - 8, 14 * flicker, 12 * flicker, palette.warmth);
+  // Embers drifting up out of the fire.
+  for (let i = 0; i < 3; i++) {
+    const rise = (t * 0.7 + i / 3 + prop.x * 0.13) % 1;
+    ctx.globalAlpha = 1 - rise;
+    oval(ctx, cx + Math.sin(t * 3 + i * 2) * 4, bowl - 12 - rise * 26, 0.9, 0.9, palette.ember);
+  }
+  ctx.globalAlpha = 1;
+}
+
+/**
+ * A chōchin, the round paper lantern, hanging from a point and glowing
+ * softly. `phase` sets it swaying out of step with its neighbours.
+ */
+function chochin(
+  ctx: Ctx,
+  x: number,
+  y: number,
+  size: number,
+  t: number,
+  phase: number,
+  color: string,
+) {
+  const sway = Math.sin(t * 1.5 + phase) * 0.8 * size;
+  const cx = x + sway;
+  const cy = y + 6 * size;
+  stroke(
+    ctx,
+    [
+      [x, y],
+      [cx, cy - 4 * size],
+    ],
+    palette.lanternCap,
+    0.6,
+  );
+  oval(ctx, cx, cy, 8 * size, 8 * size, palette.lanternGlow);
+  oval(ctx, cx, cy, 3.2 * size, 4 * size, color);
+  oval(ctx, cx - 0.6 * size, cy, 1.6 * size, 2.8 * size, palette.lanternLit);
+  // Ribs of the paper.
+  ctx.strokeStyle = palette.lanternCap;
+  ctx.globalAlpha = 0.35;
+  ctx.lineWidth = 0.4;
+  ctx.beginPath();
+  for (const k of [-0.5, 0, 0.5]) {
+    ctx.moveTo(cx - 3.2 * size * Math.cos(k), cy + k * 4 * size);
+    ctx.lineTo(cx + 3.2 * size * Math.cos(k), cy + k * 4 * size);
+  }
+  ctx.stroke();
+  ctx.globalAlpha = 1;
+  ctx.fillStyle = palette.lanternCap;
+  ctx.fillRect(cx - 1.8 * size, cy - 4.6 * size, 3.6 * size, 1.4 * size);
+  ctx.fillRect(cx - 1.8 * size, cy + 3.4 * size, 3.6 * size, 1.4 * size);
+}
+
+const LANTERN_COLORS = [palette.lantern, palette.cream] as const;
 
 /** How high a billboard's sign stands, to the bottom of its board. */
 const BILLBOARD_HEIGHT = 40;
@@ -1236,7 +1538,7 @@ function buntingPole(ctx: Ctx, prop: Prop) {
   knob(ctx, x, y - POLE_HEIGHT - 1);
 }
 
-/** Bunting between the poles, skipping any strung outside the view. */
+/** Strings of chōchin lanterns between the poles, skipping any strung outside the view. */
 export function drawBunting(ctx: Ctx, map: MidwayMap, t: number, view: Box) {
   map.bunting.forEach(([a, b], n) => {
     const p = at(a.x + 0.5, a.y + 0.5, POLE_HEIGHT - 2);
@@ -1251,7 +1553,10 @@ export function drawBunting(ctx: Ctx, map: MidwayMap, t: number, view: Box) {
       points.push([lerp(p[0], q[0], s), lerp(p[1], q[1], s) + 4 * sag * s * (1 - s)]);
     }
     stroke(ctx, points, palette.woodDark, 0.6);
-    flags(ctx, points, t, 4, n);
+    for (let i = 2; i < count - 1; i += 2) {
+      const [x, y] = points[i];
+      chochin(ctx, x, y, 1, t, n + i, LANTERN_COLORS[(i / 2 + n) % LANTERN_COLORS.length]);
+    }
   });
 }
 
@@ -1388,7 +1693,7 @@ function target(ctx: Ctx, r: number) {
   });
 }
 
-function booth(ctx: Ctx, slot: BoothSlot, name: string, t: number, glow: boolean) {
+function booth(ctx: Ctx, slot: BoothSlot, name: string, t: number, glow: boolean, snow: number) {
   const open = slot.gameId !== undefined;
   const scheme = open ? BOOTH_SCHEMES[slot.index % BOOTH_SCHEMES.length] : CLOSED_SCHEME;
   const x0 = slot.x + 0.15;
@@ -1459,6 +1764,7 @@ function booth(ctx: Ctx, slot: BoothSlot, name: string, t: number, glow: boolean
     scheme.wallShade,
     scheme.wallShade,
   );
+  snowLid(ctx, x0 - 0.06, y0 - 0.06, s + 0.12, s + 0.12, wall + 3, snow);
 
   // Striped awnings over each window.
   const reach = open ? 0.42 : 0.12;
@@ -1572,6 +1878,7 @@ const PROP_HEIGHTS: Record<Prop['kind'], number> = {
   balloons: 52,
   'bunting-pole': 0,
   billboard: BILLBOARD_HEIGHT + 40,
+  brazier: 44,
 };
 
 /** Roughly the screen box a prop is drawn in. */
@@ -1590,11 +1897,14 @@ export function propBounds(prop: Prop): Box {
 
 // ── People ────────────────────────────────────────────────────────────────
 
+/** What someone wears to a winter festival: a kimono and obi, a scarf, and sometimes a haori jacket. */
 export interface Look {
   skin: string;
   hair: string;
-  shirt: string;
-  pants: string;
+  kimono: string;
+  obi: string;
+  scarf: string;
+  haori?: string;
   cap?: string;
 }
 
@@ -1602,16 +1912,21 @@ export function visitorLook(n: number): Look {
   return {
     skin: palette.skins[n % palette.skins.length],
     hair: palette.hairs[(n * 3 + 1) % palette.hairs.length],
-    shirt: palette.shirts[(n * 2 + 1) % palette.shirts.length],
-    pants: palette.pants[n % palette.pants.length],
+    kimono: palette.kimonos[(n * 2 + 1) % palette.kimonos.length],
+    obi: palette.obis[n % palette.obis.length],
+    scarf: palette.scarves[(n * 3 + 2) % palette.scarves.length],
+    // Two in three wear a haori over their kimono.
+    haori: n % 3 === 2 ? undefined : palette.haoris[n % palette.haoris.length],
   };
 }
 
 export const PLAYER_LOOK: Look = {
   skin: palette.skins[0],
   hair: palette.hairs[2],
-  shirt: palette.red,
-  pants: palette.pants[0],
+  kimono: palette.red,
+  obi: palette.gold,
+  scarf: palette.cream,
+  haori: palette.haoris[0],
   cap: palette.gold,
 };
 
@@ -1678,6 +1993,9 @@ export function drawArch(ctx: Ctx, map: MidwayMap, t: number) {
       ctx.arc(-44 + i * (88 / 13), 13.5, 1.3, 0, Math.PI * 2);
       ctx.fill();
     }
+    // A big red chōchin hanging under each end of the sign.
+    chochin(ctx, -34, 14, 1.6, t, 0, palette.lantern);
+    chochin(ctx, 34, 14, 1.6, t, 2, palette.lantern);
   });
   for (const px of [left, right]) {
     const top = at(px + 0.13, y - 0.02, ARCH_HEIGHT);
@@ -1686,6 +2004,57 @@ export function drawArch(ctx: Ctx, map: MidwayMap, t: number) {
 }
 
 // ── The sky ───────────────────────────────────────────────────────────────
+
+/**
+ * The dawn sky, in CSS pixels: deep blue overhead, through lilac and pink, to
+ * a warm glow on the horizon where the sun is coming up.
+ */
+export function drawSky(ctx: Ctx, width: number, horizon: number, zoom: number, sunX: number) {
+  const sky = ctx.createLinearGradient(0, horizon - 260 * zoom, 0, horizon);
+  sky.addColorStop(0, palette.skyHigh);
+  sky.addColorStop(0.45, palette.skyMid);
+  sky.addColorStop(0.8, palette.sky);
+  sky.addColorStop(1, palette.horizonGlow);
+  ctx.fillStyle = sky;
+  ctx.fillRect(0, 0, width, Math.max(0, horizon + 2));
+  const radius = 140 * zoom;
+  const sun = ctx.createRadialGradient(sunX, horizon, 0, sunX, horizon, radius);
+  sun.addColorStop(0, palette.sun);
+  sun.addColorStop(1, palette.sunHalo);
+  ctx.fillStyle = sun;
+  ctx.fillRect(sunX - radius, horizon - radius, radius * 2, radius + 2);
+}
+
+/** A faint wash of dawn light over the whole scene, pink above and cool blue below. */
+export function drawDawnLight(ctx: Ctx, width: number, height: number) {
+  const light = ctx.createLinearGradient(0, 0, 0, height);
+  light.addColorStop(0, palette.dawnTop);
+  light.addColorStop(1, palette.dawnBottom);
+  ctx.fillStyle = light;
+  ctx.fillRect(0, 0, width, height);
+}
+
+/** Snowflakes falling across the view, in CSS pixels. Each size is one fill. */
+export function drawSnowfall(
+  ctx: Ctx,
+  flakes: readonly Flake[],
+  width: number,
+  height: number,
+  t: number,
+) {
+  ctx.fillStyle = palette.snowFlake;
+  for (const size of [1, 2]) {
+    ctx.beginPath();
+    for (const flake of flakes) {
+      if (flake.size !== size) continue;
+      const x = flake.x * width + Math.sin(t * 1.3 + flake.phase) * 6;
+      const y = flake.y * height;
+      ctx.moveTo(x + size, y);
+      ctx.arc(x, y, size, 0, Math.PI * 2);
+    }
+    ctx.fill();
+  }
+}
 
 export interface Cloud {
   x: number;
@@ -1734,10 +2103,11 @@ export function drawFloaters(ctx: Ctx, floaters: readonly Floater[]) {
 
 // ── Everything else ───────────────────────────────────────────────────────
 
-export function drawProp(ctx: Ctx, prop: Prop, t: number) {
+/** Draws a prop, with `snow` (0 to 1) settled on its roof. */
+export function drawProp(ctx: Ctx, prop: Prop, t: number, snow = 0) {
   switch (prop.kind) {
     case 'big-top':
-      return bigTop(ctx, prop, t);
+      return bigTop(ctx, prop, t, snow);
     case 'round-tent': {
       const colors = TENT_COLORS[prop.variant % TENT_COLORS.length];
       return roundTent(
@@ -1750,35 +2120,46 @@ export function drawProp(ctx: Ctx, prop: Prop, t: number) {
         colors,
         t,
         prop.variant % 2 ? palette.blue : palette.gold,
+        snow,
       );
     }
     case 'peaked-tent':
-      return peakedTent(ctx, prop, t);
+      return peakedTent(ctx, prop, t, snow);
     case 'ferris-wheel':
       return ferrisWheel(ctx, prop, t);
     case 'carousel':
-      return carousel(ctx, prop, t);
+      return carousel(ctx, prop, t, snow);
     case 'wagon':
-      return wagon(ctx, prop);
+      return wagon(ctx, prop, snow);
     case 'cart':
       return cart(ctx, prop, t);
     case 'ticket-booth':
-      return ticketBooth(ctx, prop);
+      return ticketBooth(ctx, prop, snow);
     case 'bench':
-      return bench(ctx, prop);
+      return bench(ctx, prop, snow);
     case 'planter':
-      return planter(ctx, prop);
+      return planter(ctx, prop, snow);
     case 'balloons':
       return balloons(ctx, prop, t);
     case 'bunting-pole':
       return buntingPole(ctx, prop);
     case 'billboard':
       return billboard(ctx, prop, t);
+    case 'brazier':
+      return brazier(ctx, prop, t);
   }
 }
 
-export function drawBooth(ctx: Ctx, slot: BoothSlot, name: string, t: number, glow: boolean) {
-  booth(ctx, slot, name, t, glow);
+/** Draws a booth, with `snow` (0 to 1) settled on its roof. */
+export function drawBooth(
+  ctx: Ctx,
+  slot: BoothSlot,
+  name: string,
+  t: number,
+  glow: boolean,
+  snow = 0,
+) {
+  booth(ctx, slot, name, t, glow, snow);
 }
 
 /** A rounded callout with a line of text, pointing down at a screen point. */
