@@ -26,6 +26,9 @@ describe('theme', () => {
     ['links and headings', 'accent', 'background'],
     ['links on panels', 'accent', 'surface'],
     ['the play button', 'background', 'accent'],
+    ['scores on the snow', 'background', 'stripeB'],
+    ['warnings and player two', 'danger', 'background'],
+    ['player one', 'water', 'background'],
   ];
 
   it.each(pairs)('keeps %s readable', (_, text, background) => {
